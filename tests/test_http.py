@@ -1,0 +1,118 @@
+import httpx
+import pytest
+
+from corpreg.config import SourceConfig
+from corpreg.http import HttpClient, RetryableHTTPError, parse_retry_after
+
+
+class FakeTime:
+    """Gerçekten beklemeden zamanı simüle eder."""
+
+    def __init__(self):
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def sleep(self, s: float) -> None:
+        self.sleeps.append(s)
+        self.now += s
+
+    def clock(self) -> float:
+        return self.now
+
+
+def client(handler, **cfg) -> tuple[HttpClient, FakeTime]:
+    t = FakeTime()
+    c = HttpClient(
+        SourceConfig(**({"requests_per_minute": 6000, "backoff_base_seconds": 1} | cfg)),
+        transport=httpx.MockTransport(handler),
+        sleep=t.sleep,
+        clock=t.clock,
+    )
+    return c, t
+
+
+def test_retry_after_is_respected():
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "7"})
+        return httpx.Response(200, json={"ok": True})
+
+    c, t = client(handler)
+    assert c.get_json("https://x/") == {"ok": True}
+    assert 7 in t.sleeps
+    assert c.request_count == 2
+
+
+def test_5xx_gives_up_after_max_retries():
+    c, t = client(lambda req: httpx.Response(503), max_retries=2)
+    with pytest.raises(RetryableHTTPError):
+        c.get("https://x/")
+    assert c.request_count == 3  # ilk deneme + 2 yeniden deneme
+
+
+def test_404_is_not_retried():
+    c, _ = client(lambda req: httpx.Response(404))
+    with pytest.raises(httpx.HTTPStatusError):
+        c.get("https://x/")
+    assert c.request_count == 1
+
+
+def test_transport_error_is_retried():
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) < 3:
+            raise httpx.ConnectTimeout("zaman aşımı")
+        return httpx.Response(200, text="ok")
+
+    c, _ = client(handler)
+    assert c.get("https://x/").text == "ok"
+    assert c.request_count == 3
+
+
+def test_rate_limit_spaces_requests():
+    c, t = client(lambda req: httpx.Response(200), requests_per_minute=30)  # 2 sn aralık
+    for _ in range(3):
+        c.get("https://x/")
+    assert t.sleeps == [2.0, 2.0]
+
+
+def test_ratelimit_remaining_zero_pauses_next_request():
+    responses = iter(
+        [
+            httpx.Response(200, headers={"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "30"}),
+            httpx.Response(200),
+        ]
+    )
+    c, t = client(lambda req: next(responses))
+    c.get("https://x/")
+    c.get("https://x/")
+    assert t.sleeps and t.sleeps[-1] >= 29.9
+
+
+def test_backoff_is_capped():
+    c, t = client(lambda req: httpx.Response(500), max_retries=4, backoff_base_seconds=10,
+                  backoff_max_seconds=15)
+    with pytest.raises(RetryableHTTPError):
+        c.get("https://x/")
+    assert max(t.sleeps) <= 15
+
+
+def test_parse_retry_after_http_date():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    assert parse_retry_after("Thu, 01 Jan 2026 00:01:00 GMT", now) == 60
+    assert parse_retry_after("12") == 12
+    assert parse_retry_after("anlamsız") is None
+
+
+def test_retry_after_longer_than_backoff_cap_is_honored():
+    responses = iter([httpx.Response(429, headers={"Retry-After": "900"}), httpx.Response(200)])
+    c, t = client(lambda req: next(responses), backoff_max_seconds=60)
+    c.get("https://x/")
+    assert 900 in t.sleeps
