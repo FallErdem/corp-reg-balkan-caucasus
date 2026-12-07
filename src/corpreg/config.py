@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     database_url: str | None = None
 
     config_path: Path = Path("config.yaml")
+    log_dir: Path = Path("logs")
     gemi_api_key: str | None = None
     http_proxy_url: str | None = None
 
@@ -62,6 +63,11 @@ class SourceConfig(BaseModel):
     batch_size: int = 500
     user_agent: str = "corpreg/0.1"
     proxy: str | None = None
+    # Atlanan (bozuk) kayıtların oranı bunu aşarsa çalıştırma "failed" sayılır
+    max_skip_ratio: float = 0.05
+    # Tam taramada görülen kayıt sayısı, önceki aktif kayıt sayısının bu oranından azsa
+    # "görünmeyen" işaretlemesi YAPILMAZ (kaynak yarım/boş dönmüş olabilir)
+    min_snapshot_ratio: float = 0.5
 
 
 class AppConfig(BaseModel):

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 from enum import Enum
 from pathlib import Path
 
@@ -12,7 +11,9 @@ from corpreg import COUNTRY_CODES
 from corpreg.config import get_settings, load_app_config
 from corpreg.countries import LOAD_ERRORS, load_all
 from corpreg.db.session import make_engine, make_session_factory, upgrade_schema
+from corpreg.logging_setup import setup_logging
 from corpreg.runner import run_country, run_many
+from corpreg.status import collect_status, format_status
 
 app = typer.Typer(help="Balkanlar ve Kafkasya ticaret sicili toplayıcısı", no_args_is_help=True)
 
@@ -27,10 +28,7 @@ class Mode(str, Enum):
 
 @app.callback()
 def main(verbose: bool = typer.Option(False, "--verbose", "-v", help="Ayrıntılı log")) -> None:
-    logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
+    setup_logging(get_settings().log_dir, verbose)
 
 
 def _session_factory():
@@ -65,6 +63,18 @@ def countries() -> None:
             typer.echo(f"{code}  HATA       {LOAD_ERRORS[code]}")
         else:
             typer.echo(f"{code}  henüz yok")
+
+
+@app.command()
+def status() -> None:
+    """Ülke başına kayıt sayıları, son çalıştırma ve devam eden taramaları gösterir."""
+    registry = load_all()
+    modules = {
+        c: "hazır" if c in registry else ("HATA" if c in LOAD_ERRORS else "henüz yok")
+        for c in COUNTRY_CODES
+    }
+    with _session_factory()() as s:
+        typer.echo(format_status(collect_status(s, modules)))
 
 
 @app.command()

@@ -11,6 +11,10 @@
 # timeout_seconds     : tek bir isteğin zaman aşımı
 # batch_size          : veritabanına kaç kayıtta bir yazılacağı (ve checkpoint alınacağı)
 # proxy               : o ülkenin isteklerinde kullanılacak proxy (boş = .env'deki HTTP_PROXY_URL veya hiç)
+# max_skip_ratio      : bozuk olduğu için atlanan kayıtların oranı bunu aşarsa çalıştırma "failed" sayılır
+#                       (kaynağın biçimi değişmiş olabilir uyarısı)
+# min_snapshot_ratio  : tam taramada görülen kayıt sayısı önceki kayıtların bu oranından azsa, kaynakta
+#                       görünmeyen kayıtlar işaretlenmez (kaynak yarım/boş dönmüş olabilir)
 
 defaults:
   requests_per_minute: 60
@@ -22,6 +26,8 @@ defaults:
   batch_size: 500
   user_agent: "corpreg/0.1 (akademik proje)"
   proxy: null
+  max_skip_ratio: 0.05
+  min_snapshot_ratio: 0.5
 
 countries:
   GR:

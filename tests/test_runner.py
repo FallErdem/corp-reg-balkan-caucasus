@@ -75,3 +75,126 @@ def test_missing_country_module_fails_only_that_country(session_factory):
 def test_refresh_not_supported_is_reported(session_factory):
     r = run_country("RS", "refresh", SETTINGS, APP_CFG, session_factory, ids=["1"], fetcher=PagedFetcher(), http=_http())
     assert r.status == "failed" and "desteklemiyor" in r.error
+
+
+# ---------------- Ekstra 1: kilit ve yarım kalan çalıştırmalar ----------------
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import text
+
+from corpreg.countries.base import SnapshotComplete
+from corpreg.runner import lock_key
+
+
+def test_concurrent_run_of_same_country_is_skipped(session_factory, engine):
+    with engine.connect() as other:  # başka bir süreç RS'yi çalıştırıyormuş gibi kilidi tut
+        assert other.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": lock_key("RS")})
+        r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=PagedFetcher(), http=_http())
+        other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key("RS")})
+    assert r.status == "skipped" and "zaten devam ediyor" in r.error
+    with session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(Company)) == 0
+    # kilit bırakıldıktan sonra normal çalışır
+    r2 = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=PagedFetcher(), http=_http())
+    assert r2.status == "success"
+
+
+def test_stale_running_rows_become_interrupted(session_factory):
+    with session_factory() as s:
+        s.add(Run(country="RS", mode="full", status="running", started_at=datetime.now(timezone.utc), stats={}))
+        s.commit()
+    run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=PagedFetcher(), http=_http())
+    with session_factory() as s:
+        statuses = sorted(s.scalars(select(Run.status)).all())
+    assert statuses == ["interrupted", "success"]
+
+
+# ---------------- Ekstra 2: kayıt bazında hata toleransı ----------------
+class SometimesBroken(CountryFetcher):
+    code = "RS"
+    source_name = "test"
+
+    def __init__(self, total=100, broken_every=None):
+        self.total, self.broken_every = total, broken_every
+
+    def iter_full(self, ctx):
+        for i in range(self.total):
+            broken = self.broken_every and i % self.broken_every == 0
+            row = {"mb": "" if broken else str(i)}
+            rec = ctx.safe_record(
+                lambda: CompanyRecord(country="RS", registration_number=row["mb"], source_name="test"),
+                source_id=str(i),
+            )
+            if rec:
+                yield rec
+
+
+def test_few_broken_records_are_skipped(session_factory):
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory,
+                    fetcher=SometimesBroken(total=100, broken_every=50), http=_http())  # %2 bozuk
+    assert r.status == "success"
+    assert r.stats["skipped"] == 2 and r.stats["inserted"] == 98
+    assert len(r.stats["error_samples"]) == 2 and r.stats["error_samples"][0]["source_id"] == "0"
+
+
+def test_many_broken_records_fail_the_run(session_factory):
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory,
+                    fetcher=SometimesBroken(total=100, broken_every=5), http=_http())  # %20 bozuk
+    assert r.status == "failed" and "biçimi değişmiş" in r.error
+    assert r.stats["inserted"] == 80  # sağlam kayıtlar yine de yazıldı
+
+
+# ---------------- Ekstra 5: kaynakta görünmeyen kayıtlar ----------------
+class SnapshotFetcher(CountryFetcher):
+    """Her çalıştırmada verilen kayıt numaralarının tam listesini döndüren kaynak."""
+
+    code = "RS"
+    source_name = "test"
+
+    def __init__(self, regs):
+        self.regs = regs
+
+    def iter_full(self, ctx):
+        for reg in self.regs:
+            yield CompanyRecord(country="RS", registration_number=reg, source_name="test")
+        yield SnapshotComplete(ctx.run_started_at)
+
+
+def _missing(session_factory):
+    with session_factory() as s:
+        return sorted(s.scalars(select(Company.registration_number).where(Company.missing_since.is_not(None))))
+
+
+def test_records_dropped_from_source_are_marked_and_cleared(session_factory):
+    regs = [str(i) for i in range(10)]
+    run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs), http=_http())
+    assert _missing(session_factory) == []
+
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs[:8]), http=_http())
+    assert r.stats["marked_missing"] == 2
+    assert _missing(session_factory) == ["8", "9"]
+    with session_factory() as s:
+        assert s.get(Company, "RS:8").status is None  # durum değiştirilmez
+
+    run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs), http=_http())
+    assert _missing(session_factory) == []  # geri geldiler
+
+
+def test_suspiciously_small_snapshot_does_not_mark(session_factory):
+    regs = [str(i) for i in range(10)]
+    run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs), http=_http())
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs[:2]), http=_http())
+    assert r.stats.get("missing_marking_skipped") == 1
+    assert _missing(session_factory) == []
+
+
+def test_failed_run_does_not_mark_missing(session_factory):
+    class FailAfterSnapshot(SnapshotFetcher):
+        def iter_full(self, ctx):
+            yield from super().iter_full(ctx)
+            raise ConnectionError("koptu")
+
+    regs = [str(i) for i in range(10)]
+    run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs), http=_http())
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=FailAfterSnapshot(regs[:8]), http=_http())
+    assert r.status == "failed" and _missing(session_factory) == []

@@ -111,7 +111,9 @@ def apply_batch(session: Session, records: list[CompanyRecord], now: datetime) -
 
     if unchanged:
         session.execute(
-            update(Company).where(Company.record_id.in_(unchanged)).values(last_seen_at=now)
+            update(Company)
+            .where(Company.record_id.in_(unchanged))
+            .values(last_seen_at=now, missing_since=None)
         )
         stats["unchanged"] += len(unchanged)
 
@@ -157,6 +159,7 @@ def apply_batch(session: Session, records: list[CompanyRecord], now: datetime) -
             company.content_hash = hashes[company.record_id]
             company.last_seen_at = now
             company.last_changed_at = now
+            company.missing_since = None
             company.officers = _officers(r)
             company.announcements = _announcements(r)
         stats["updated"] += len(rows)

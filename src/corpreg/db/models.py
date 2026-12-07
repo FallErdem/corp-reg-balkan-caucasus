@@ -63,6 +63,10 @@ class Company(Base):
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     last_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Kaynağın tam listesinde artık görünmüyorsa: ilk kez bulunmadığı tam taramanın bitiş zamanı
+    # (yeniden görünürse boşalır).
+    # Durum (status) bu yüzden DEĞİŞTİRİLMEZ: kaynaktan düşmenin sebebi bilinmez (silinme, geçici hata...).
+    missing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     officers: Mapped[list[Officer]] = relationship(
         back_populates="company", cascade="all, delete-orphan", passive_deletes=True
@@ -141,7 +145,7 @@ class Run(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     country: Mapped[str] = mapped_column(String(2))
     mode: Mapped[str] = mapped_column(String(16))  # full | incremental | refresh
-    status: Mapped[str] = mapped_column(String(16))  # running | success | failed | interrupted
+    status: Mapped[str] = mapped_column(String(16))  # running | success | failed | interrupted | skipped
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     stats: Mapped[dict] = mapped_column(JSONB, default=dict)

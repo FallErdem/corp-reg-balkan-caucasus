@@ -1,12 +1,18 @@
 """Bir ülke modülünü çalıştırıp sonuçlarını veritabanına yazan ortak akış.
 
 Akış:
-1. `runs` tablosuna "running" durumunda bir satır açılır.
-2. Ülkenin checkpoint'leri okunur ve modüle verilir.
+1. Ülke için kilit alınır: aynı ülke aynı anda iki kez çalışamaz (zamanlayıcı bir çalıştırma
+   bitmeden yenisini başlatırsa kaynağa iki kat istek gitmesin). Kilit alınamazsa çalıştırma
+   "skipped" olarak kaydedilir. Kilit alınınca, önceki süreç beklenmedik şekilde öldüğü için
+   "running" durumunda kalmış eski kayıtlar "interrupted" yapılır.
+2. `runs` tablosuna "running" durumunda bir satır açılır; ülkenin checkpoint'leri okunur.
 3. Modülün ürettiği kayıtlar `batch_size` kadar birikince veritabanına yazılır ve commit edilir.
    Modül bir CheckpointMark ürettiğinde, önce bekleyen kayıtlar yazılır, sonra checkpoint aynı
    işlemde kaydedilir.
-4. Sonunda `runs` satırı "success" (ya da hata varsa "failed") olarak kapatılır.
+4. Modül SnapshotComplete ürettiyse (kaynağın tam listesi dolaşıldı) ve çalıştırma başarılıysa,
+   bu taramada görülmeyen kayıtlar `missing_since` ile işaretlenir.
+5. Atlanan kayıt oranı eşiği aşarsa çalıştırma "failed" sayılır (kaynağın biçimi değişmiş olabilir).
+6. `runs` satırı "success" / "failed" / "interrupted" olarak kapatılır.
 
 Bir ülkede hata olursa yalnız o ülkenin çalıştırması "failed" olur; o ana kadar yazılan kayıtlar
 ve checkpoint korunur, diğer ülkeler etkilenmez.
@@ -16,19 +22,20 @@ from __future__ import annotations
 
 import logging
 import traceback
+import zlib
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from corpreg.config import AppConfig, Settings
+from corpreg.config import AppConfig, Settings, SourceConfig
 from corpreg.countries import load_all
-from corpreg.countries.base import CheckpointMark, CountryFetcher, FetchContext
-from corpreg.db.models import Checkpoint, Run
+from corpreg.countries.base import CheckpointMark, CountryFetcher, FetchContext, SnapshotComplete
+from corpreg.db.models import Checkpoint, Company, Run
 from corpreg.http import HttpClient
 from corpreg.records import CompanyRecord
 from corpreg.upsert import apply_batch
@@ -36,6 +43,7 @@ from corpreg.upsert import apply_batch
 log = logging.getLogger(__name__)
 
 MODES = ("full", "incremental", "refresh")
+MIN_RECORDS_FOR_SKIP_CHECK = 20
 
 
 @dataclass
@@ -49,6 +57,11 @@ class RunResult:
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def lock_key(code: str) -> int:
+    """Ülke kodundan sabit bir PostgreSQL kilit numarası üretir."""
+    return zlib.crc32(f"corpreg:{code}".encode())
 
 
 def _save_checkpoint(session: Session, country: str, mark: CheckpointMark) -> None:
@@ -72,6 +85,40 @@ def _load_checkpoints(session: Session, country: str) -> dict[str, dict]:
     return {task: state for task, state in rows}
 
 
+def _mark_missing(session: Session, code: str, since: datetime, cfg: SourceConfig, stats: Counter) -> None:
+    """Tam taramada (since'ten beri) görülmeyen kayıtları işaretler."""
+    seen = session.scalar(
+        select(func.count()).where(Company.country == code, Company.last_seen_at >= since)
+    )
+    present_before = session.scalar(
+        select(func.count()).where(Company.country == code, Company.missing_since.is_(None))
+    )
+    if present_before and seen < cfg.min_snapshot_ratio * present_before:
+        stats["missing_marking_skipped"] = 1
+        log.warning(
+            "%s: taramada yalnız %d kayıt görüldü (önceki %d); kaynak yarım dönmüş olabilir, "
+            "görünmeyen kayıt işaretlemesi yapılmadı",
+            code, seen, present_before,
+        )
+        return
+    result = session.execute(
+        update(Company)
+        .where(Company.country == code, Company.last_seen_at < since, Company.missing_since.is_(None))
+        .values(missing_since=_now())
+    )
+    stats["marked_missing"] += result.rowcount
+
+
+def _finish_run(session_factory, run_id: int, status: str, stats: Counter, error: str | None) -> None:
+    with session_factory() as s:
+        run = s.get(Run, run_id)
+        run.status = status
+        run.finished_at = _now()
+        run.stats = dict(stats)
+        run.error = error
+        s.commit()
+
+
 def run_country(
     code: str,
     mode: str,
@@ -86,9 +133,39 @@ def run_country(
     if mode not in MODES:
         raise ValueError(f"geçersiz mod: {mode}")
 
+    # --- 1. kilit ---
+    engine = session_factory.kw["bind"]
+    lock_conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
+    try:
+        if not lock_conn.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": lock_key(code)}):
+            msg = f"{code} için başka bir çalıştırma zaten devam ediyor"
+            log.warning(msg)
+            with session_factory() as s:
+                s.add(Run(country=code, mode=mode, status="skipped", started_at=_now(),
+                          finished_at=_now(), stats={}, error=msg))
+                s.commit()
+            return RunResult(country=code, mode=mode, status="skipped", stats={}, error=msg)
+        try:
+            return _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, http)
+        finally:
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": lock_key(code)})
+    finally:
+        lock_conn.close()
+
+
+def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, http) -> RunResult:
     stats: Counter = Counter()
+    started = _now()
     with session_factory() as s:
-        run = Run(country=code, mode=mode, status="running", started_at=_now(), stats={})
+        stale = s.execute(
+            update(Run)
+            .where(Run.country == code, Run.status == "running")
+            .values(status="interrupted", finished_at=started,
+                    error="Süreç beklenmedik şekilde sonlandı (yarım kalan çalıştırma)")
+        ).rowcount
+        if stale:
+            log.warning("%s: yarım kalmış %d çalıştırma 'interrupted' yapıldı", code, stale)
+        run = Run(country=code, mode=mode, status="running", started_at=started, stats={})
         s.add(run)
         s.commit()
         run_id = run.id
@@ -107,9 +184,8 @@ def run_country(
         try:
             with session_factory() as s:
                 checkpoints = _load_checkpoints(s, code)
-            ctx = FetchContext(
-                country=code, http=http, settings=settings, config=cfg, checkpoints=checkpoints
-            )
+            ctx = FetchContext(country=code, http=http, settings=settings, config=cfg,
+                               checkpoints=checkpoints, run_started_at=started)
             if mode == "full":
                 items = fetcher.iter_full(ctx)
             elif mode == "incremental":
@@ -118,6 +194,7 @@ def run_country(
                 items = fetcher.iter_by_ids(ctx, list(ids or []))
 
             buffer: list[CompanyRecord] = []
+            snapshot_since: datetime | None = None
 
             def flush(mark: CheckpointMark | None = None) -> None:
                 if not buffer and mark is None:
@@ -131,16 +208,39 @@ def run_country(
                 buffer.clear()
                 log.info("%s: %s", code, dict(stats))
 
-            for item in items:
-                if isinstance(item, CheckpointMark):
-                    flush(item)
-                else:
-                    buffer.append(item)
-                    if len(buffer) >= cfg.batch_size:
+            try:
+                for item in items:
+                    if isinstance(item, CheckpointMark):
+                        flush(item)
+                    elif isinstance(item, SnapshotComplete):
                         flush()
-            flush()
-            stats.update(ctx.stats)
-            stats["http_requests"] = http.request_count
+                        snapshot_since = item.started_at
+                    else:
+                        buffer.append(item)
+                        if len(buffer) >= cfg.batch_size:
+                            flush()
+                flush()
+            finally:
+                stats.update(ctx.stats)
+                stats["http_requests"] = http.request_count
+                if ctx.error_samples:
+                    stats["error_samples"] = ctx.error_samples
+
+            # --- 5. atlanan kayıt oranı ---
+            skipped = ctx.stats.get("skipped", 0)
+            total = stats["fetched"] + skipped
+            if total >= MIN_RECORDS_FOR_SKIP_CHECK and skipped / total > cfg.max_skip_ratio:
+                raise RuntimeError(
+                    f"Atlanan kayıt oranı çok yüksek: {skipped}/{total} "
+                    f"(eşik %{cfg.max_skip_ratio * 100:.0f}). Kaynağın biçimi değişmiş olabilir; "
+                    f"run istatistiklerindeki error_samples'a bakın."
+                )
+
+            # --- 4. kaynakta görünmeyen kayıtlar ---
+            if snapshot_since is not None:
+                with session_factory() as s:
+                    _mark_missing(s, code, snapshot_since, cfg, stats)
+                    s.commit()
         finally:
             if own_http:
                 http.close()
@@ -153,13 +253,7 @@ def run_country(
         log.error("%s çalıştırması başarısız: %r", code, e)
 
     status = "interrupted" if interrupted else ("failed" if error else "success")
-    with session_factory() as s:
-        run = s.get(Run, run_id)
-        run.status = status
-        run.finished_at = _now()
-        run.stats = dict(stats)
-        run.error = error
-        s.commit()
+    _finish_run(session_factory, run_id, status, stats, error)
     if interrupted:
         raise KeyboardInterrupt
     return RunResult(country=code, mode=mode, status=status, stats=dict(stats), error=error)
