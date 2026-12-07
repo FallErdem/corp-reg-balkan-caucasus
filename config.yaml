@@ -1,0 +1,38 @@
+# Çalışma ayarları. Gizli bilgiler (şifre, API anahtarı) burada değil, .env dosyasında durur.
+#
+# defaults: tüm ülkeler için varsayılan değerler
+# countries.<KOD>: o ülke için defaults'un üzerine yazılan değerler
+#
+# requests_per_minute : kaynağa dakikada en fazla kaç istek atılacağı (hız limiti)
+# max_retries         : 429 / 5xx / zaman aşımı hatalarında en fazla kaç kez yeniden deneneceği
+# backoff_base_seconds: yeniden denemelerde ilk bekleme süresi (her denemede iki katına çıkar)
+# backoff_max_seconds : tek bir beklemenin üst sınırı
+# retry_after_max_seconds: sunucu "Retry-After" ile bekleme süresi söylerse uyulacak en uzun süre
+# timeout_seconds     : tek bir isteğin zaman aşımı
+# batch_size          : veritabanına kaç kayıtta bir yazılacağı (ve checkpoint alınacağı)
+# proxy               : o ülkenin isteklerinde kullanılacak proxy (boş = .env'deki HTTP_PROXY_URL veya hiç)
+
+defaults:
+  requests_per_minute: 60
+  max_retries: 5
+  backoff_base_seconds: 2
+  backoff_max_seconds: 300
+  retry_after_max_seconds: 3600
+  timeout_seconds: 60
+  batch_size: 500
+  user_agent: "corpreg/0.1 (akademik proje)"
+  proxy: null
+
+countries:
+  GR:
+    # GEMI Open Data API: dakikada 8 istek (iki ayrı kaynakta belirtilen limit)
+    requests_per_minute: 8
+  RS:
+    requests_per_minute: 30
+  BG:
+    requests_per_minute: 30
+  GE:
+    requests_per_minute: 30
+  AM:
+    # e-register.moj.am paralel isteklerde 429 döndürüyor; düşük tutuyoruz
+    requests_per_minute: 20
