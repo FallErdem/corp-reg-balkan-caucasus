@@ -154,7 +154,8 @@ def run_country(
 
 
 def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, http) -> RunResult:
-    stats: Counter = Counter()
+    # Temel sayaçlar sıfır olsa da istatistikte görünsün (arayüz / status için)
+    stats: Counter = Counter({"fetched": 0, "inserted": 0, "updated": 0, "unchanged": 0})
     started = _now()
     with session_factory() as s:
         stale = s.execute(

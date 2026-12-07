@@ -116,3 +116,18 @@ def test_retry_after_longer_than_backoff_cap_is_honored():
     c, t = client(lambda req: next(responses), backoff_max_seconds=60)
     c.get("https://x/")
     assert 900 in t.sleeps
+
+
+def test_get_prefix_reads_only_the_beginning_and_retries():
+    calls = []
+
+    def handler(req):
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(503)
+        return httpx.Response(200, content=b'{"DatumPreseka": "2026-11-30", "Podaci": {' + b"x" * 100000)
+
+    c, _ = client(handler)
+    data = c.get_prefix("https://x/", 64)
+    assert len(data) == 64 and data.startswith(b'{"DatumPreseka": "2026-11-30"')
+    assert c.request_count == 2

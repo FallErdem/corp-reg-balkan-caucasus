@@ -15,6 +15,8 @@
 #                       (kaynağın biçimi değişmiş olabilir uyarısı)
 # min_snapshot_ratio  : tam taramada görülen kayıt sayısı önceki kayıtların bu oranından azsa, kaynakta
 #                       görünmeyen kayıtlar işaretlenmez (kaynak yarım/boş dönmüş olabilir)
+# extra_ca_files      : sunucu TLS sertifika zincirini eksik gönderiyorsa eklenecek ara sertifikalar (PEM).
+#                       Standart güvenilir köklere EKLENİR; doğrulama kapatılmaz. Yollar bu dosyaya göre.
 
 defaults:
   requests_per_minute: 60
@@ -35,6 +37,10 @@ countries:
     requests_per_minute: 8
   RS:
     requests_per_minute: 30
+    # openapi.apr.gov.rs ara sertifikayı göndermiyor; Sectigo'nun resmi ara sertifikası
+    # (sertifikanın içindeki adresten indirildi: http://crt.sectigo.com/SSL2BUYEMEARSADomainValidationSecureServerCA.crt)
+    extra_ca_files:
+      - certs/sectigo_ssl2buy_emea_rsa_dv_ca.pem
   BG:
     requests_per_minute: 30
   GE:

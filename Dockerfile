@@ -11,6 +11,7 @@ COPY src ./src
 RUN pip install .
 
 COPY config.yaml ./
+COPY certs ./certs
 
 ENTRYPOINT ["corpreg"]
 CMD ["--help"]

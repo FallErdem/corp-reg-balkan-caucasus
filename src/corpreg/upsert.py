@@ -5,6 +5,10 @@ Bir grup (batch) kayıt için:
 - Var ve content_hash aynıysa    -> yalnız last_seen_at güncellenir           (unchanged)
 - Var ve content_hash farklıysa  -> eski hali company_history'ye kopyalanır,
                                     satır yeni değerlerle güncellenir         (updated)
+
+Kişiler ve ilanlar her güncellemede kaynaktaki haliyle DEĞİŞTİRİLİR (kaynakta yoksa silinir).
+Finansallar ise YIL BAZINDA BİRLEŞTİRİLİR: kaynaklar çoğunlukla yalnız son yılı verdiğinden, kayıtta
+gelen yıllar eklenir/güncellenir, kayıtta olmayan eski yıllar korunur.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from decimal import Decimal
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
-from corpreg.db.models import Announcement, Company, CompanyHistory, Officer
+from corpreg.db.models import Announcement, Company, CompanyHistory, Financial, Officer
 from corpreg.hashing import canonical_json, content_hash
 from corpreg.records import CompanyRecord
 
@@ -32,6 +36,7 @@ FIELDS = (
     "status_detail",
     "incorporation_date",
     "activity_code",
+    "activity_scheme",
     "activity_description",
     "address_full",
     "city",
@@ -42,6 +47,7 @@ OFFICER_FIELDS = tuple(f for f in Officer.__table__.columns.keys() if f not in (
 ANNOUNCEMENT_FIELDS = tuple(
     f for f in Announcement.__table__.columns.keys() if f not in ("id", "record_id")
 )
+FINANCIAL_FIELDS = tuple(f for f in Financial.__table__.columns.keys() if f not in ("id", "record_id"))
 
 
 def _officers(record: CompanyRecord) -> list[Officer]:
@@ -52,6 +58,22 @@ def _announcements(record: CompanyRecord) -> list[Announcement]:
     return [
         Announcement(**a.model_dump(include=set(ANNOUNCEMENT_FIELDS))) for a in record.announcements
     ]
+
+
+def _financials(record: CompanyRecord) -> list[Financial]:
+    return [Financial(**f.model_dump(include=set(FINANCIAL_FIELDS))) for f in record.financials]
+
+
+def _merge_financials(company: Company, record: CompanyRecord) -> None:
+    """Kayıttaki yılları ekler/günceller; kayıtta olmayan yıllara dokunmaz."""
+    by_year = {f.year: f for f in company.financials}
+    for fr in record.financials:
+        values = fr.model_dump(include=set(FINANCIAL_FIELDS))
+        if fr.year in by_year:
+            for k, v in values.items():
+                setattr(by_year[fr.year], k, v)
+        else:
+            company.financials.append(Financial(**values))
 
 
 def _json_safe(value):
@@ -70,6 +92,9 @@ def snapshot_of(company: Company) -> dict:
     snap["announcements"] = [
         {f: _json_safe(getattr(a, f)) for f in ANNOUNCEMENT_FIELDS} for a in company.announcements
     ]
+    snap["financials"] = [
+        {f: _json_safe(getattr(x, f)) for f in FINANCIAL_FIELDS} for x in company.financials
+    ]
     return snap
 
 
@@ -80,6 +105,10 @@ def _changed_fields(old: dict, record: CompanyRecord) -> list[str]:
     for key in ("officers", "announcements"):
         if sorted(map(canonical_json, old[key])) != sorted(map(canonical_json, new[key])):
             changed.append(key)
+    # Finansallar birleştirildiği için yalnız kayıtta gelen yıllar karşılaştırılır
+    old_fin = {f["year"]: canonical_json(f) for f in old["financials"]}
+    if any(old_fin.get(f["year"]) != canonical_json(f) for f in new["financials"]):
+        changed.append("financials")
     return changed
 
 
@@ -130,6 +159,7 @@ def apply_batch(session: Session, records: list[CompanyRecord], now: datetime) -
                 last_changed_at=now,
                 officers=_officers(r),
                 announcements=_announcements(r),
+                financials=_financials(r),
             )
         )
         stats["inserted"] += 1
@@ -138,7 +168,11 @@ def apply_batch(session: Session, records: list[CompanyRecord], now: datetime) -
         rows = session.scalars(
             select(Company)
             .where(Company.record_id.in_(changed))
-            .options(selectinload(Company.officers), selectinload(Company.announcements))
+            .options(
+                selectinload(Company.officers),
+                selectinload(Company.announcements),
+                selectinload(Company.financials),
+            )
         ).all()
         for company in rows:
             r = by_id[company.record_id]
@@ -162,6 +196,7 @@ def apply_batch(session: Session, records: list[CompanyRecord], now: datetime) -
             company.missing_since = None
             company.officers = _officers(r)
             company.announcements = _announcements(r)
+            _merge_financials(company, r)
         stats["updated"] += len(rows)
 
     session.flush()

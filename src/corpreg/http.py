@@ -8,17 +8,26 @@
 - Sunucu `Retry-After` başlığı gönderirse onun söylediği süre kadar beklenir.
 - `X-RateLimit-Remaining: 0` gelirse, `X-RateLimit-Reset` süresi dolana kadar bir sonraki istek bekletilir.
 - Diğer 4xx hataları (ör. 404) yeniden denenmez, hemen hata olarak döner.
+- TLS sertifikası doğrulanamazsa yeniden denenmez (geçici bir hata değildir); açıklayıcı bir
+  CertificateVerificationError verilir.
+
+Eksik sertifika zinciri: bazı sunucular (ör. Sırbistan APR) ara sertifikayı göndermez. Tarayıcılar
+bunu kendileri tamamlar, Python tamamlamaz. Böyle bir kaynak için config.yaml'da `extra_ca_files`
+ile eksik ara sertifika verilir; bu dosyalar standart güvenilir kök listesine (certifi) EKLENİR.
+Doğrulama kapatılmaz: zincir yine güvenilir bir köke kadar kontrol edilir.
 """
 
 from __future__ import annotations
 
 import logging
 import random
+import ssl
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Callable
 
+import certifi
 import httpx
 from tenacity import RetryCallState, Retrying, retry_if_exception, stop_after_attempt
 
@@ -51,8 +60,35 @@ def parse_retry_after(value: str | None, now: datetime | None = None) -> float |
     return max(0.0, (when - now).total_seconds())
 
 
+class CertificateVerificationError(Exception):
+    pass
+
+
+def _is_cert_error(exc: BaseException | None) -> bool:
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def _is_retryable(exc: BaseException) -> bool:
-    return isinstance(exc, (RetryableHTTPError, httpx.TransportError))
+    if isinstance(exc, RetryableHTTPError):
+        return True
+    return isinstance(exc, httpx.TransportError) and not _is_cert_error(exc)
+
+
+def build_ssl_context(extra_ca_files: list[str]) -> ssl.SSLContext:
+    """Standart güvenilir kökler (certifi) + verilen ek sertifikalar."""
+    ctx = ssl.create_default_context(cafile=certifi.where())
+    for path in extra_ca_files:
+        try:
+            ctx.load_verify_locations(cafile=path)
+        except (FileNotFoundError, ssl.SSLError) as e:
+            raise CertificateVerificationError(f"Ek sertifika dosyası yüklenemedi: {path} ({e})") from e
+    return ctx
 
 
 class HttpClient:
@@ -74,6 +110,7 @@ class HttpClient:
             headers={"User-Agent": cfg.user_agent, **(headers or {})},
             timeout=cfg.timeout_seconds,
             proxy=cfg.proxy or None,
+            verify=build_ssl_context(cfg.extra_ca_files) if cfg.extra_ca_files else True,
             transport=transport,
             follow_redirects=True,
         )
@@ -120,16 +157,51 @@ class HttpClient:
         resp.raise_for_status()
         return resp
 
-    # --- dış arayüz ---
-    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
-        retrying = Retrying(
+    def _retrying(self) -> Retrying:
+        return Retrying(
             retry=retry_if_exception(_is_retryable),
             stop=stop_after_attempt(self.cfg.max_retries + 1),
             wait=self._backoff,
             sleep=self._sleep,
             reraise=True,
         )
-        return retrying(self._send_once, method, url, **kwargs)
+
+    def _prefix_once(self, url: str, max_bytes: int, **kwargs) -> bytes:
+        self._wait_for_slot()
+        self.request_count += 1
+        log.debug("GET (ilk %d bayt) %s", max_bytes, url)
+        with self._client.stream("GET", url, **kwargs) as resp:
+            self._note_rate_headers(resp)
+            if resp.status_code in RETRYABLE_STATUSES:
+                raise RetryableHTTPError(resp, parse_retry_after(resp.headers.get("Retry-After")))
+            resp.raise_for_status()
+            buf = b""
+            for chunk in resp.iter_bytes():
+                buf += chunk
+                if len(buf) >= max_bytes:
+                    break
+        return buf[:max_bytes]
+
+    def _call(self, fn, url: str, *args, **kwargs):
+        try:
+            return self._retrying()(fn, *args, **kwargs)
+        except httpx.TransportError as e:
+            if _is_cert_error(e):
+                raise CertificateVerificationError(
+                    f"{url}: TLS sertifikası doğrulanamadı ({e}). Sunucu sertifika zincirini eksik "
+                    f"gönderiyor olabilir; eksik ara sertifika config.yaml'da bu ülke için "
+                    f"`extra_ca_files` ile verilebilir (bkz. README)."
+                ) from e
+            raise
+
+    # --- dış arayüz ---
+    def request(self, method: str, url: str, **kwargs) -> httpx.Response:
+        return self._call(self._send_once, url, method, url, **kwargs)
+
+    def get_prefix(self, url: str, max_bytes: int = 4096, **kwargs) -> bytes:
+        """Yanıtın yalnız ilk `max_bytes` baytını indirir (ör. büyük bir dosyanın başındaki tarihe
+        bakıp dosya değişmemişse tamamını indirmemek için)."""
+        return self._call(self._prefix_once, url, url, max_bytes, **kwargs)
 
     def get(self, url: str, **kwargs) -> httpx.Response:
         return self.request("GET", url, **kwargs)

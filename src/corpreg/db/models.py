@@ -4,6 +4,7 @@ companies        : her şirket bir satır; şartname alanları ayrı sütunlarda
 company_history  : bir şirketin kaydı değiştiğinde ESKİ halinin kopyası
 officers         : yöneticiler / ortaklar / temsilciler (bir şirkete çok kişi)
 announcements    : ilanlar / duyurular / değişiklik kayıtları (bir şirkete çok kayıt)
+financials       : yıllık finansal göstergeler (bir şirkete yıl başına bir satır)
 checkpoints      : uzun taramalarda "nerede kaldım" bilgisi
 runs             : her çalıştırmanın özeti (ne zaman, kaç kayıt eklendi/güncellendi, hata)
 """
@@ -19,6 +20,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     Numeric,
     String,
     Text,
@@ -50,6 +52,9 @@ class Company(Base):
     status_detail: Mapped[str | None] = mapped_column(Text)  # kaynağın kendi durum metni
     incorporation_date: Mapped[date | None] = mapped_column(Date)
     activity_code: Mapped[str | None] = mapped_column(String(32))
+    # Kodun ait olduğu sınıflandırma (ör. KD2010, KD2025, NACE2). Aynı kod numarası farklı
+    # sınıflandırmalarda farklı anlama gelebildiği için kodla birlikte saklanır.
+    activity_scheme: Mapped[str | None] = mapped_column(String(16))
     activity_description: Mapped[str | None] = mapped_column(Text)
     address_full: Mapped[str | None] = mapped_column(Text)
     city: Mapped[str | None] = mapped_column(Text)
@@ -73,6 +78,10 @@ class Company(Base):
     )
     announcements: Mapped[list[Announcement]] = relationship(
         back_populates="company", cascade="all, delete-orphan", passive_deletes=True
+    )
+    financials: Mapped[list[Financial]] = relationship(
+        back_populates="company", cascade="all, delete-orphan", passive_deletes=True,
+        order_by="Financial.year",
     )
 
 
@@ -125,6 +134,36 @@ class Announcement(Base):
     raw: Mapped[dict] = mapped_column(JSONB, default=dict)
 
     company: Mapped[Company] = relationship(back_populates="announcements")
+
+
+class Financial(Base):
+    """Yıllık finansal göstergeler: bir şirkete yıl başına bir satır.
+
+    Kaynaklar çoğu zaman yalnız son yılı verir; bu yüzden yıllar birikir: aynı yıl tekrar gelirse
+    güncellenir, kaynakta artık görünmeyen eski yıllar silinmez.
+    Tutarlar kaynaktaki birimiyle saklanır: gerçek tutar = değer x unit_multiplier.
+    """
+
+    __tablename__ = "financials"
+    __table_args__ = (UniqueConstraint("record_id", "year"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    record_id: Mapped[str] = mapped_column(
+        ForeignKey("companies.record_id", ondelete="CASCADE"), index=True
+    )
+    year: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str | None] = mapped_column(String(3))
+    unit_multiplier: Mapped[int] = mapped_column(Integer, default=1)
+    total_assets: Mapped[float | None] = mapped_column(Numeric)
+    equity: Mapped[float | None] = mapped_column(Numeric)
+    loss: Mapped[float | None] = mapped_column(Numeric)
+    revenue: Mapped[float | None] = mapped_column(Numeric)
+    net_profit: Mapped[float | None] = mapped_column(Numeric)
+    net_loss: Mapped[float | None] = mapped_column(Numeric)
+    employees: Mapped[int | None] = mapped_column(Integer)
+    raw: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+    company: Mapped[Company] = relationship(back_populates="financials")
 
 
 class Checkpoint(Base):

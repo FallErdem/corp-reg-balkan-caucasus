@@ -50,6 +50,21 @@ corpreg refresh-ids --country BG --file ids.txt # listedeki kayıtları anında 
 
 Docker ile aynı komutlar: `docker compose run --rm app run --country RS --mode incremental`
 
+## Kaynaklar
+
+### Sırbistan (RS)
+| Veri | Kaynak | Lisans | Güncelleme |
+|---|---|---|---|
+| Şirketler | APR Open Data: `https://openapi.apr.gov.rs/api/opendata/companies` | SODL (kaynak gösterilerek serbest) | Aylık |
+| Finansallar | APR Open Data: `https://openapi.apr.gov.rs/api/opendata/companies/financial-statements` | SODL | Aylık |
+| Faaliyet kodu adları | Sırbistan İstatistik Kurumu, KD2010–KD2025 eşleme tablosu: `https://www.stat.gov.rs/media/421935/tabela-veza-kd2010-i-kd2025.xlsx` | Resmi yayın | Çalışma anında indirilir, `data/reference/` altında 30 gün saklanır |
+
+Notlar:
+- Açık veride vergi numarası (PIB), sokak adresi, yöneticiler ve silinmiş şirketler yoktur. APR arama portalı script ile veri indirmeyi yasakladığı için kullanılmaz.
+- Finansal tutarlar **bin dinar** cinsindendir (`unit_multiplier = 1000`). Kaynak yalnız son yılı verir; yıllar veritabanında birikir.
+- Sırbistan 1 Ocak 2027'de KD 2010'dan KD 2025 faaliyet sınıflandırmasına geçiyor; APR kodları kendiliğinden çeviriyor. Kodun hangi sınıflandırmaya ait olduğu veriden belirlenir ve `activity_scheme` sütununda saklanır.
+- `--mode incremental`: APR dosyasının tarihi (`DatumPreseka`) son çalıştırmadakiyle aynıysa dosya indirilmez.
+
 ## Testler
 
 ```bash

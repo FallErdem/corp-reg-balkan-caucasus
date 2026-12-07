@@ -31,8 +31,10 @@ def test_missing_file_gives_defaults(tmp_path: Path):
 
 
 def test_repo_config_yaml_is_valid():
-    cfg = load_app_config(Path(__file__).resolve().parent.parent / "config.yaml")
+    root = Path(__file__).resolve().parent.parent
+    cfg = load_app_config(root / "config.yaml")
     assert cfg.for_country("GR").requests_per_minute == 8
+    assert cfg.for_country("RS").extra_ca_files == [str(root / "certs" / "sectigo_ssl2buy_emea_rsa_dv_ca.pem")]
 
 
 def test_db_url_built_from_postgres_vars_with_special_chars():
@@ -55,3 +57,11 @@ def test_explicit_database_url_wins():
 def test_missing_config_logs_warning(tmp_path: Path, caplog):
     load_app_config(tmp_path / "yok.yaml")
     assert "bulunamadı" in caplog.text
+
+
+def test_extra_ca_files_are_resolved_relative_to_config(tmp_path: Path):
+    p = tmp_path / "config.yaml"
+    p.write_text("countries:\n  RS:\n    extra_ca_files: [certs/a.pem]\n", encoding="utf-8")
+    cfg = load_app_config(p)
+    assert cfg.for_country("RS").extra_ca_files == [str((tmp_path / "certs" / "a.pem").resolve())]
+    assert cfg.for_country("GE").extra_ca_files == []

@@ -64,6 +64,23 @@ class AnnouncementRecord(_Record):
     raw: dict = Field(default_factory=dict)
 
 
+class FinancialRecord(_Record):
+    """Bir yılın temel finansal göstergeleri. Tutarlar kaynaktaki birimiyle saklanır:
+    gerçek tutar = değer x unit_multiplier (ör. Sırbistan: bin dinar -> unit_multiplier=1000)."""
+
+    year: int
+    currency: str | None = None
+    unit_multiplier: int = 1
+    total_assets: float | None = None
+    equity: float | None = None
+    loss: float | None = None  # bilançodaki birikmiş zarar kalemi (kaynakta varsa)
+    revenue: float | None = None
+    net_profit: float | None = None
+    net_loss: float | None = None
+    employees: int | None = None
+    raw: dict = Field(default_factory=dict)
+
+
 class CompanyRecord(_Record):
     country: str
     registration_number: str
@@ -75,6 +92,7 @@ class CompanyRecord(_Record):
     status_detail: str | None = None
     incorporation_date: date | None = None
     activity_code: str | None = None
+    activity_scheme: str | None = None  # kodun ait olduğu sınıflandırma (ör. KD2010, KD2025)
     activity_description: str | None = None
     address_full: str | None = None
     city: str | None = None
@@ -83,6 +101,7 @@ class CompanyRecord(_Record):
     raw: dict = Field(default_factory=dict)
     officers: list[OfficerRecord] = Field(default_factory=list)
     announcements: list[AnnouncementRecord] = Field(default_factory=list)
+    financials: list[FinancialRecord] = Field(default_factory=list)
 
     @field_validator("registration_number")
     @classmethod

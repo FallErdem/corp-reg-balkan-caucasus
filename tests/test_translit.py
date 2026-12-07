@@ -1,0 +1,39 @@
+import pytest
+
+from corpreg.translit import to_latin
+
+
+def test_serbian_cyrillic_all_caps_company_name():
+    assert to_latin("ПОШТА СРБИЈЕ ДРУШТВО С ОГРАНИЧЕНОМ ОДГОВОРНОШЋУ, БЕОГРАД", "sr") == (
+        "POŠTA SRBIJE DRUŠTVO S OGRANIČENOM ODGOVORNOŠĆU, BEOGRAD"
+    )
+
+
+def test_digraphs_in_all_caps_words_are_fully_uppercase():
+    # Kütüphane tek başına "DžEJ", "LjUBAV", "NjIVA" üretir; düzeltilmiş hali:
+    assert to_latin("ЏЕЈ ЉУБАВ ЊИВА", "sr") == "DŽEJ LJUBAV NJIVA"
+
+
+def test_title_case_digraphs_stay_title_case():
+    assert to_latin("Љубав Њива Џеј", "sr") == "Ljubav Njiva Džej"
+
+
+def test_mixed_script_and_latin_parts_are_kept():
+    assert to_latin("LabCore д.о.о. Београд", "sr") == "LabCore d.o.o. Beograd"
+    assert to_latin("DRUŠTVO ZA TRGOVINU ПРОМЕТ doo", "sr") == "DRUŠTVO ZA TRGOVINU PROMET doo"
+
+
+def test_cyrillic_homoglyph_inside_latin_word_is_fixed():
+    # Gerçek APR kaydı: "LISА" içindeki "А" Kiril harfi (U+0410)
+    name = "PROIZVODNO TRGOVINSKO PREDUZEĆE LISА PRODUKT DOO, LISA"
+    assert to_latin(name, "sr") == "PROIZVODNO TRGOVINSKO PREDUZEĆE LISA PRODUKT DOO, LISA"
+
+
+def test_digits_punctuation_and_none():
+    assert to_latin("ЕВРОПА 2017 (ГРАД) - 5", "sr") == "EVROPA 2017 (GRAD) - 5"
+    assert to_latin(None, "sr") is None
+
+
+def test_unsupported_language_raises():
+    with pytest.raises(ValueError):
+        to_latin("x", "xx")

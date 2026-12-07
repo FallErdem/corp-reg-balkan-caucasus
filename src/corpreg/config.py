@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     config_path: Path = Path("config.yaml")
     log_dir: Path = Path("logs")
+    data_dir: Path = Path("data")  # indirilen referans dosyaları (ör. faaliyet sınıflandırmaları)
     gemi_api_key: str | None = None
     http_proxy_url: str | None = None
 
@@ -68,11 +69,15 @@ class SourceConfig(BaseModel):
     # Tam taramada görülen kayıt sayısı, önceki aktif kayıt sayısının bu oranından azsa
     # "görünmeyen" işaretlemesi YAPILMAZ (kaynak yarım/boş dönmüş olabilir)
     min_snapshot_ratio: float = 0.5
+    # Sunucu sertifika zincirini eksik gönderiyorsa eklenecek ara sertifika dosyaları (PEM).
+    # Göreli yollar config.yaml'ın bulunduğu klasöre göre çözülür.
+    extra_ca_files: list[str] = []
 
 
 class AppConfig(BaseModel):
     defaults: SourceConfig = SourceConfig()
     countries: dict[str, dict] = {}
+    base_dir: Path | None = None  # config.yaml'ın klasörü (göreli dosya yolları için)
 
     def for_country(self, code: str, fallback_proxy: str | None = None) -> SourceConfig:
         """Varsayılanları ülkeye özel değerlerle birleştirip döndürür."""
@@ -80,6 +85,8 @@ class AppConfig(BaseModel):
         cfg = SourceConfig(**merged)
         if cfg.proxy is None and fallback_proxy:
             cfg.proxy = fallback_proxy
+        if self.base_dir is not None:
+            cfg.extra_ca_files = [str((self.base_dir / p).resolve()) for p in cfg.extra_ca_files]
         return cfg
 
 
@@ -92,7 +99,7 @@ def load_app_config(path: Path) -> AppConfig:
         )
         return AppConfig()
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    return AppConfig(**data)
+    return AppConfig(**data, base_dir=path.resolve().parent)
 
 
 @lru_cache

@@ -27,6 +27,7 @@ def content_hash(record: CompanyRecord) -> str:
     payload = record.model_dump(mode="json")
     payload["officers"] = sorted(payload["officers"], key=canonical_json)
     payload["announcements"] = sorted(payload["announcements"], key=canonical_json)
+    payload["financials"] = sorted(payload["financials"], key=canonical_json)
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 

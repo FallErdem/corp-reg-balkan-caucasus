@@ -72,3 +72,23 @@ def test_utf8_scripts_roundtrip(session_factory):
     write(session_factory, [rec(str(i), legal_name=n) for i, n in enumerate(names)], T0)
     with session_factory() as s:
         assert [s.get(Company, f"RS:{i}").legal_name for i in range(5)] == names
+
+
+def test_financials_merge_by_year(session_factory):
+    from corpreg.db.models import Financial
+    from corpreg.records import FinancialRecord
+
+    def with_fin(*fins):
+        return rec("1", officers=[], financials=list(fins))
+
+    write(session_factory, [with_fin(FinancialRecord(year=2025, revenue=100, currency="RSD"))], T0)
+    # kaynak artık yalnız 2026'yı veriyor -> 2025 korunmalı
+    write(session_factory, [with_fin(FinancialRecord(year=2026, revenue=120, currency="RSD"))], T0 + timedelta(days=30))
+    # 2026 düzeltildi -> aynı satır güncellenmeli, yeni satır açılmamalı
+    stats = write(session_factory, [with_fin(FinancialRecord(year=2026, revenue=125, currency="RSD"))], T0 + timedelta(days=60))
+    assert stats["updated"] == 1
+    with session_factory() as s:
+        rows = s.scalars(select(Financial).order_by(Financial.year)).all()
+        assert [(f.year, float(f.revenue)) for f in rows] == [(2025, 100), (2026, 125)]
+        last = s.scalars(select(CompanyHistory).order_by(CompanyHistory.id.desc())).first()
+        assert last.changed_fields == ["financials"]
