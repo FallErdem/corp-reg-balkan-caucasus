@@ -6,6 +6,9 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
-data/
+# data/ ve logs/ klasörleri repoda boş olarak bulunur (.gitkeep), içerikleri girmez
+data/*
+!data/.gitkeep
 exports/
-logs/
+logs/*
+!logs/.gitkeep

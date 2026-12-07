@@ -18,6 +18,9 @@ services:
 
   app:
     build: .
+    # Program konteynerde root olarak değil bilgisayardaki kullanıcıyla çalışır; böylece data/ ve
+    # logs/ altına yazılan dosyalar bilgisayardaki kullanıcıya ait olur (Linux'ta genelde 1000).
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     env_file: .env
     environment:
       # Docker ağı içinde veritabanının adresi "db" servisi, portu da her zaman 5432'dir
