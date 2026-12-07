@@ -131,3 +131,21 @@ def test_get_prefix_reads_only_the_beginning_and_retries():
     data = c.get_prefix("https://x/", 64)
     assert len(data) == 64 and data.startswith(b'{"DatumPreseka": "2026-11-30"')
     assert c.request_count == 2
+
+
+def test_download_writes_file_and_retries(tmp_path):
+    responses = [httpx.Response(503), httpx.Response(200, content=b"a,b\n1,2\n")]
+    http, _ = client(lambda request: responses.pop(0), max_retries=2)
+    dest = tmp_path / "sub" / "out.csv"
+    assert http.download("https://example.test/export", dest) == 8
+    assert dest.read_bytes() == b"a,b\n1,2\n"
+    assert http.request_count == 2
+    assert list(dest.parent.iterdir()) == [dest]  # .part dosyası kalmadı
+
+
+def test_failed_download_leaves_no_file(tmp_path):
+    http, _ = client(lambda request: httpx.Response(404))
+    dest = tmp_path / "out.csv"
+    with pytest.raises(httpx.HTTPStatusError):
+        http.download("https://example.test/export", dest)
+    assert list(tmp_path.iterdir()) == []

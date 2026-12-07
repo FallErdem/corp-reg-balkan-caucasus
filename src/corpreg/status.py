@@ -67,7 +67,7 @@ def _fmt(dt: datetime | None) -> str:
 def format_status(rows: list[dict]) -> str:
     lines = [
         f"{'ÜLKE':<5}{'MODÜL':<11}{'KAYIT':>9}{'AKTİF':>9}{'GÖRÜNMEYEN':>12}  "
-        f"{'SON ÇALIŞTIRMA':<29}{'DURUM':<13}{'+YENİ/~DEĞİŞEN/=AYNI/!ATLANAN':<32}{'SON BAŞARILI':<18}CHECKPOINT"
+        f"{'SON ÇALIŞTIRMA':<32}{'DURUM':<13}{'+YENİ/~DEĞİŞEN/=AYNI/!ATLANAN':<32}{'SON BAŞARILI':<18}CHECKPOINT"
     ]
     for r in rows:
         lr = r["last_run"]
@@ -79,7 +79,7 @@ def format_status(rows: list[dict]) -> str:
             when, counts, status = "-", "-", "-"
         lines.append(
             f"{r['country']:<5}{r['module']:<11}{r['total']:>9}{r['active']:>9}{r['missing']:>12}  "
-            f"{when:<29}{status:<13}{counts:<32}{_fmt(r['last_success_at']):<18}"
+            f"{when:<32}{status:<13}{counts:<32}{_fmt(r['last_success_at']):<18}"
             f"{', '.join(r['checkpoints']) or '-'}"
         )
     return "\n".join(lines)

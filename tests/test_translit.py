@@ -37,3 +37,20 @@ def test_digits_punctuation_and_none():
 def test_unsupported_language_raises():
     with pytest.raises(ValueError):
         to_latin("x", "xx")
+
+
+@pytest.mark.parametrize(
+    "src, expected",
+    [
+        ("შპს ერთიგონი", "Shps Ertigoni"),
+        ("წყალტუბო", "Tsqaltubo"),  # წ→ts, ყ→q, ტ→t (kesme işaretsiz ulusal sistem)
+        ("ჭიათურა", "Chiatura"),
+        ("ქუთაისი", "Kutaisi"),
+        ("ფოთი", "Poti"),
+        ("ღვინო ჟინვალი ძველი ხაშური ჯავა ჰერეთი", "Ghvino Zhinvali Dzveli Khashuri Java Hereti"),
+        ("ᲡᲐᲥᲐᲠᲗᲕᲔᲚᲝ", "Sakartvelo"),  # Mtavruli harfler
+        ('შპს "Google საქართველო" 2024', 'Shps "Google Sakartvelo" 2024'),  # Latin kısım değişmez
+    ],
+)
+def test_georgian_national_system(src, expected):
+    assert to_latin(src, "ka") == expected

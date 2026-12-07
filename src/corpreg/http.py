@@ -25,6 +25,7 @@ import ssl
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from typing import Callable
 
 import certifi
@@ -182,6 +183,27 @@ class HttpClient:
                     break
         return buf[:max_bytes]
 
+    def _download_once(self, url: str, dest: Path, **kwargs) -> int:
+        self._wait_for_slot()
+        self.request_count += 1
+        log.debug("GET (dosyaya) %s -> %s", url, dest)
+        part = dest.with_name(dest.name + ".part")
+        written = 0
+        try:
+            with self._client.stream("GET", url, **kwargs) as resp:
+                self._note_rate_headers(resp)
+                if resp.status_code in RETRYABLE_STATUSES:
+                    raise RetryableHTTPError(resp, parse_retry_after(resp.headers.get("Retry-After")))
+                resp.raise_for_status()
+                with part.open("wb") as f:
+                    for chunk in resp.iter_bytes(1 << 20):
+                        f.write(chunk)
+                        written += len(chunk)
+            part.replace(dest)  # yalnız tamamı indirilince asıl adını alır
+        finally:
+            part.unlink(missing_ok=True)
+        return written
+
     def _call(self, fn, url: str, *args, **kwargs):
         try:
             return self._retrying()(fn, *args, **kwargs)
@@ -197,6 +219,14 @@ class HttpClient:
     # --- dış arayüz ---
     def request(self, method: str, url: str, **kwargs) -> httpx.Response:
         return self._call(self._send_once, url, method, url, **kwargs)
+
+    def download(self, url: str, dest: Path, **kwargs) -> int:
+        """Büyük bir yanıtı belleğe almadan dosyaya indirir; indirilen bayt sayısını döndürür.
+
+        Önce `<dest>.part` dosyasına yazılır, tamamı inince `dest` adını alır; yarıda kalan indirme
+        `dest` olarak görünmez. Geçici hatalarda indirme baştan yeniden denenir."""
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        return self._call(self._download_once, url, url, dest, **kwargs)
 
     def get_prefix(self, url: str, max_bytes: int = 4096, **kwargs) -> bytes:
         """Yanıtın yalnız ilk `max_bytes` baytını indirir (ör. büyük bir dosyanın başındaki tarihe
