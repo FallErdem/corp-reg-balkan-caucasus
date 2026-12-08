@@ -42,6 +42,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
+from itertools import islice
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -152,7 +153,7 @@ def read_workbook(path: Path, taxpayers: dict[str, Taxpayer]) -> int:
     count = 0
     for title, rows in _iter_sheets(path):
         rows = iter(rows)
-        head = [list(r) for _, r in zip(range(_HEADER_SCAN_ROWS), rows)]
+        head = [list(r) for r in islice(rows, _HEADER_SCAN_ROWS)]
         found = _find_header(head)
         if found is None:
             log.debug("%s / %s: tablo başlığı yok, atlandı", path.name, title)
