@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 from pydantic import BaseModel
@@ -82,6 +83,8 @@ class SourceConfig(BaseModel):
     # Sunucu sertifika zincirini eksik gönderiyorsa eklenecek ara sertifika dosyaları (PEM).
     # Göreli yollar config.yaml'ın bulunduğu klasöre göre çözülür.
     extra_ca_files: list[str] = []
+    # Ülke modülüne özel seçenekler (ör. Ermenistan: include_individuals, deep). Anlamları modülün açıklamasında.
+    options: dict[str, Any] = {}
 
 
 class AppConfig(BaseModel):

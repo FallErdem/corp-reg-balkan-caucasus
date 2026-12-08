@@ -17,6 +17,7 @@
 #                       görünmeyen kayıtlar işaretlenmez (kaynak yarım/boş dönmüş olabilir)
 # extra_ca_files      : sunucu TLS sertifika zincirini eksik gönderiyorsa eklenecek ara sertifikalar (PEM).
 #                       Standart güvenilir köklere EKLENİR; doğrulama kapatılmaz. Yollar bu dosyaya göre.
+# options             : ülke modülüne özel seçenekler (anlamları modülün açıklamasında)
 
 defaults:
   requests_per_minute: 60
@@ -46,5 +47,9 @@ countries:
   GE:
     requests_per_minute: 30
   AM:
-    # e-register.moj.am paralel isteklerde 429 döndürüyor; düşük tutuyoruz
-    requests_per_minute: 20
+    # e-register.moj.am aynı anda iki istek gelince 429 döndürüyor; istekler zaten sıralı gider.
+    # Sıralı isteklerde dakikada ~90'a kadar 429 alınmadı (ölçüm 2026-12-08).
+    requests_per_minute: 90
+    options:
+      include_individuals: false  # bireysel girişimciler (Ա/Ձ) de alınsın mı
+      deep: false                 # derin mod: tüm Ermeni harf üçlüleri (~55 bin ek arama, ~11 saat)

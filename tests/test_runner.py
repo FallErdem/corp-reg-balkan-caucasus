@@ -99,7 +99,8 @@ def test_final_checkpoint_saved_only_on_success(session_factory):
 
 
 def test_missing_country_module_fails_only_that_country(session_factory):
-    r = run_country("AM", "incremental", SETTINGS, APP_CFG, session_factory)
+    # Modülü hiç olmayacak bir kod: gerçek ülkeler zamanla eklendiği için onlar kullanılmaz.
+    r = run_country("XX", "incremental", SETTINGS, APP_CFG, session_factory)
     assert r.status == "failed" and "henüz yok" in r.error
 
 

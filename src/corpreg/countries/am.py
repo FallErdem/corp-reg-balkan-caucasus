@@ -13,15 +13,23 @@ Portalın arama kuralları (doğrulama 2026-12-08):
 - En az 3 karakter gerekir; daha kısa aramalar boş döner.
 - Aynı anda iki istek gelirse ikincisi 429 alır; sıralı isteklerde dakikada ~90 isteğe kadar sorun yok.
 
-Bu dosyanın bu bölümü yalnız sayfaları okur (ağ erişimi yok); tarama ve kayıt üretimi sonraki bölümlerde.
+Dosyanın ilk bölümü yalnız sayfaları okur (ağ erişimi yok); sonundaki ülke modülü taramayı yürütür.
 """
 
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime, timezone
 from html.parser import HTMLParser
+
+import httpx
+
+from corpreg.countries import register
+from corpreg.countries.base import CheckpointMark, CountryFetcher, FetchContext, Item, SnapshotComplete
+from corpreg.records import CompanyRecord
+from corpreg.translit import to_latin
 
 BASE_URL = "https://e-register.moj.am"
 SEARCH_PATH = "/hy/search/companies"
@@ -307,3 +315,239 @@ def city_from_address(address: str | None) -> str | None:
         if _POSTCODE_RE.match(p) and i > 0 and parts[i - 1]:
             return parts[i - 1]
     return None
+
+
+# ====================================================================================================
+# Ülke modülü: bulma -> detay -> vergi numarasıyla tamamlama
+# ====================================================================================================
+#
+# Tam tarama dört aşamadan geçer; hangi aşamada olduğu Postgres'teki "scan" checkpoint'inde tutulur:
+#   discovery : am_discovery ile kayıtların kimlik ve adları bulunur (durum: data/am/discovery.sqlite)
+#   details   : her kaydın Ermenice sayfası çekilir ve CompanyRecord üretilir. İmleç (son işlenen kimlik)
+#               checkpoint'e yazılır; runner kayıtları veritabanına yazdıktan SONRA kaydettiği için kesintide
+#               en fazla son DETAIL_CHECKPOINT_EVERY kayıt yeniden çekilir, kayıt kaybolmaz.
+#   tins      : SRC'de olup detaylarda görülmeyen vergi numaraları tek tek aranır (kesin eşleşme). Böylece adı
+#               aramayla ayırt edilemeyen (çok yaygın adlı) kayıtlar da bulunur.
+#   finishing : tarama tamamlandı; runner görünmeyen kayıtları işaretler, checkpoint silinir.
+#
+# Seçenekler (config.yaml -> countries.AM.options):
+#   include_individuals (false): bireysel girişimciler (Ա/Ձ) de alınsın mı
+#   deep (false)               : derin mod (tüm Ermeni harf üçlüleri; ~55 bin ek arama)
+# Seçenekler tarama başlarken checkpoint'e yazılır; tarama ortasında değişirse bir sonraki tam taramada uygulanır.
+#
+# incremental modu şimdilik tam taramayla aynıdır (yarım kalan taramaya devam eder ya da yenisini başlatır):
+# portalda "son kayıtlar" listesi olmadığından yalnız yeni kayıtları bulmanın yolu henüz belirlenmedi.
+
+SCAN_TASK = "scan"
+STORE_FILE = "discovery.sqlite"
+DETAIL_CHECKPOINT_EVERY = 500
+TIN_CHECKPOINT_EVERY = 200
+_TAX_ID_RE = re.compile(r"^\d{8}$")
+
+
+def company_url(uid: str) -> str:
+    return BASE_URL + COMPANY_PATH.format(uid=uid)
+
+
+def build_record(uid: str, page: CompanyPage, stats=None) -> CompanyRecord:
+    """Ermenice şirket sayfasından CompanyRecord."""
+    name, code = split_title(page.title)
+    if code is not None and code not in KNOWN_FORM_CODES and stats is not None:
+        stats["unknown_legal_form_code"] += 1
+    status = map_status(page.status_text)
+    if status == "unknown" and stats is not None:
+        stats["unknown_status"] += 1
+    tax = (page.fields.get(LABEL_TAX_ID) or "").strip()
+    if tax and not _TAX_ID_RE.match(tax):
+        if stats is not None:
+            stats["invalid_tax_id"] += 1
+        tax = ""
+    address = page.fields.get(LABEL_ADDRESS)
+    unknown_labels = sorted(set(page.fields) - KNOWN_LABELS)
+    if unknown_labels and stats is not None:
+        stats["unknown_page_fields"] += 1
+    return CompanyRecord(
+        country="AM",
+        registration_number=page.fields[LABEL_REG_NUMBER],
+        tax_id=tax or None,
+        legal_name=name,
+        legal_name_latin=to_latin(name, "hy"),
+        legal_form=code,
+        status=status,
+        status_detail=page.status_text,
+        incorporation_date=parse_date(page.fields.get(LABEL_REG_DATE)),
+        address_full=address,
+        city=city_from_address(address),
+        source_name=SOURCE_NAME,
+        source_url=company_url(uid),
+        raw={
+            "unique_id": uid,
+            "title": page.title,
+            "fields": page.fields,
+            "beneficial_owner_declarations": page.declarations,
+            "restricted": page.restricted,
+            "restriction_text": page.restriction_text,
+        },
+    )
+
+
+@register
+class ArmeniaFetcher(CountryFetcher):
+    code = "AM"
+    source_name = SOURCE_NAME
+
+    # --- portal erişimi ---
+    @staticmethod
+    def _search(ctx: FetchContext, query: str) -> SearchResult:
+        return parse_search(ctx.http.get(BASE_URL + SEARCH_PATH, params={"query": query}).text)
+
+    @staticmethod
+    def _page_html(ctx: FetchContext, uid: str) -> str | None:
+        """Şirket sayfası; portalda artık yoksa (404) None."""
+        try:
+            return ctx.http.get(company_url(uid)).text
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                ctx.stats["detail_not_found"] += 1
+                return None
+            raise
+
+    def _record(self, ctx: FetchContext, store, uid: str) -> CompanyRecord | None:
+        html = self._page_html(ctx, uid)
+        if html is None:
+            return None
+        rec = ctx.safe_record(lambda: build_record(uid, parse_company(html), ctx.stats), source_id=uid)
+        store.mark_detail(uid, rec.registration_number if rec else None, rec.tax_id if rec else None)
+        return rec
+
+    # --- tarama durumu ---
+    @staticmethod
+    def _remove_store(path) -> None:
+        for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
+            p.unlink(missing_ok=True)
+
+    def _open_scan(self, ctx: FetchContext):
+        """(bulma dosyası, checkpoint durumu) — gerekirse yeni tarama başlatır."""
+        from corpreg.countries.am_discovery import DiscoveryStore
+
+        path = ctx.settings.data_dir / "am" / STORE_FILE
+        cp = ctx.get_checkpoint(SCAN_TASK)
+        if path.exists():
+            store = DiscoveryStore(path)
+            if cp is None and store.get_meta("completed_at"):
+                store.close()  # önceki tarama tamamlanmış: dosyası silinir, yeni tarama başlar
+                self._remove_store(path)
+                store = None
+            elif cp is not None and store.get_meta("created_at") != cp.get("store_created_at"):
+                ctx.log.warning("AM: bulma dosyası checkpoint'teki taramaya ait değil; tarama baştan başlıyor")
+                store.close()
+                self._remove_store(path)
+                store, cp = None, None
+        else:
+            store = None
+            if cp is not None:
+                ctx.log.warning("AM: checkpoint var ama bulma dosyası (%s) yok; tarama baştan başlıyor", path)
+                cp = None
+        store = store or DiscoveryStore(path)
+
+        opts = ctx.config.options
+        wanted = {"include_individuals": bool(opts.get("include_individuals", False)),
+                  "deep": bool(opts.get("deep", False))}
+        if cp is None:
+            cp = {"phase": "discovery", "started_at": ctx.run_started_at.isoformat(),
+                  "store_created_at": store.get_meta("created_at"), **wanted}
+        elif any(cp.get(k) != v for k, v in wanted.items()):
+            ctx.log.warning("AM: seçenekler değişmiş (%s -> %s); bu tarama başladığı ayarlarla sürüyor, "
+                            "değişiklik bir sonraki tam taramada uygulanacak",
+                            {k: cp.get(k) for k in wanted}, wanted)
+        return store, cp
+
+    # --- çalışma modları ---
+    def iter_full(self, ctx: FetchContext) -> Iterator[Item]:
+        from corpreg.countries.am_discovery import Discovery
+        from corpreg.reference.am_seed import load_seed
+
+        store, cp = self._open_scan(ctx)
+        include = bool(cp["include_individuals"])
+        try:
+            if cp["phase"] == "discovery":
+                seed = load_seed()
+                summary = Discovery(
+                    store, lambda q: self._search(ctx, q), seed.queries_legal, seed.queries_individual,
+                    include_individuals=include, deep=bool(cp["deep"]), stats=ctx.stats, logger=ctx.log,
+                ).run()
+                cp = {**cp, "phase": "details", "cursor": None, "coverage": summary["coverage"],
+                      "discovered": summary["items"]}
+                yield CheckpointMark(SCAN_TASK, cp)
+
+            if cp["phase"] == "details":
+                uids = store.detail_uids(include, after=cp.get("cursor"))
+                ctx.log.info("AM: %d kaydın detayı çekilecek", len(uids))
+                for i, uid in enumerate(uids, 1):
+                    rec = self._record(ctx, store, uid)
+                    if rec is not None:
+                        yield rec
+                    if i % DETAIL_CHECKPOINT_EVERY == 0:
+                        yield CheckpointMark(SCAN_TASK, {**cp, "cursor": uid})
+                cp = {**cp, "phase": "tins", "tin_index": 0}
+                yield CheckpointMark(SCAN_TASK, cp)
+
+            if cp["phase"] == "tins":
+                yield from self._tin_phase(ctx, store, cp, include)
+                cp = {**cp, "phase": "finishing"}
+                yield CheckpointMark(SCAN_TASK, cp)
+
+            # finishing
+            ratio = (cp.get("coverage") or {}).get("ratio")
+            if ratio is not None:  # runner sayaçları toplar: yalnız sayı yazılabilir
+                ctx.stats["am_coverage_ratio"] = ratio
+            store.set_meta("completed_at", datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            yield SnapshotComplete(datetime.fromisoformat(cp["started_at"]))
+            # Checkpoint yalnız çalıştırma başarılı olursa silinir; olmazsa bir sonraki çalıştırma yalnız bu son
+            # adımı tekrarlar (kayıtları yeniden çekmez).
+            yield CheckpointMark(SCAN_TASK, None, final=True)
+        finally:
+            store.close()
+
+    def _tin_phase(self, ctx: FetchContext, store, cp: dict, include: bool) -> Iterator[Item]:
+        from corpreg.reference.am_seed import load_seed
+
+        seed = load_seed()
+        tins = sorted(seed.tins_legal + (seed.tins_individual if include else []))
+        seen = store.detail_tax_ids()
+        start = int(cp.get("tin_index") or 0)
+        for i in range(start, len(tins)):
+            tin = tins[i]
+            if tin not in seen:
+                ctx.stats["am_tin_searched"] += 1
+                result = self._search(ctx, tin)
+                if not result.hits:
+                    ctx.stats["am_tin_not_found"] += 1
+                for hit in result.hits:
+                    if store.has_detail(hit.uid) or (is_individual(hit.title) and not include):
+                        continue
+                    store.add_item(hit.uid, hit.title, query=tin)
+                    rec = self._record(ctx, store, hit.uid)
+                    if rec is not None:
+                        ctx.stats["am_tin_new_records"] += 1
+                        yield rec
+            if (i + 1) % TIN_CHECKPOINT_EVERY == 0:
+                yield CheckpointMark(SCAN_TASK, {**cp, "tin_index": i + 1})
+
+    def iter_by_ids(self, ctx: FetchContext, ids: Iterable[str]) -> Iterator[Item]:
+        """Kayıt numaralarını (ör. 264.110.1271002) portalda kesin eşleşmeyle arayıp tazeler."""
+        for wanted in dict.fromkeys(i.strip() for i in ids if i.strip()):
+            found = False
+            for hit in self._search(ctx, wanted).hits:
+                html = self._page_html(ctx, hit.uid)
+                if html is None:
+                    continue
+                page = parse_company(html)
+                if page.fields.get(LABEL_REG_NUMBER) != wanted:
+                    continue
+                rec = ctx.safe_record(lambda p=page, u=hit.uid: build_record(u, p, ctx.stats), source_id=wanted)
+                if rec is not None:
+                    found = True
+                    yield rec
+            if not found:
+                ctx.stats["ids_not_found"] += 1

@@ -81,6 +81,13 @@ CREATE TABLE IF NOT EXISTS control_hits (
     query TEXT NOT NULL,
     PRIMARY KEY (uid, query)
 );
+-- Detay sayfası çekilen kayıtlar (vergi numarasıyla tamamlama aşaması hangi numaraların görüldüğünü buradan bilir)
+CREATE TABLE IF NOT EXISTS details (
+    uid                 TEXT PRIMARY KEY,
+    registration_number TEXT,
+    tax_id              TEXT,
+    fetched_at          TEXT NOT NULL
+);
 """
 
 
@@ -207,6 +214,41 @@ class DiscoveryStore:
                     (uid, title, text, int(individual), query, int(reported < MAX_SEARCH_RESULTS), now),
                 )
         return self.item_count() - before
+
+    # --- detaylar ---
+    def detail_uids(self, include_individuals: bool, after: str | None) -> list[str]:
+        """Detayı çekilecek kayıtlar, kimliğe göre sıralı (after verilirse ondan sonrakiler)."""
+        sql = "SELECT uid FROM items WHERE uid > ?" + ("" if include_individuals else " AND individual = 0")
+        return [r[0] for r in self.db.execute(sql + " ORDER BY uid", (after or "",))]
+
+    def item_title(self, uid: str) -> str | None:
+        row = self.db.execute("SELECT title FROM items WHERE uid = ?", (uid,)).fetchone()
+        return row[0] if row else None
+
+    def add_item(self, uid: str, title: str, query: str) -> None:
+        """Arama motoru dışında bulunan bir kaydı ekler (ör. vergi numarasıyla tamamlama)."""
+        text, individual = item_fields(title)
+        with self.db:
+            self.db.execute(
+                """INSERT INTO items (uid, title, text, individual, first_query, uncapped, first_seen)
+                   VALUES (?, ?, ?, ?, ?, 1, ?) ON CONFLICT(uid) DO NOTHING""",
+                (uid, title, text, int(individual), query, _now()),
+            )
+
+    def mark_detail(self, uid: str, registration_number: str | None, tax_id: str | None) -> None:
+        with self.db:
+            self.db.execute(
+                """INSERT INTO details (uid, registration_number, tax_id, fetched_at) VALUES (?, ?, ?, ?)
+                   ON CONFLICT(uid) DO UPDATE SET registration_number = excluded.registration_number,
+                       tax_id = excluded.tax_id, fetched_at = excluded.fetched_at""",
+                (uid, registration_number, tax_id, _now()),
+            )
+
+    def has_detail(self, uid: str) -> bool:
+        return self.db.execute("SELECT 1 FROM details WHERE uid = ?", (uid,)).fetchone() is not None
+
+    def detail_tax_ids(self) -> set[str]:
+        return {r[0] for r in self.db.execute("SELECT tax_id FROM details WHERE tax_id IS NOT NULL")}
 
     def phase_summary(self) -> dict[str, dict]:
         rows = self.db.execute(
