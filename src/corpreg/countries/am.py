@@ -38,12 +38,14 @@ SOURCE_NAME = "Armenia State Register of Legal Entities (e-register.moj.am)"
 MIN_QUERY_LENGTH = 3
 MAX_SEARCH_RESULTS = 200
 
-# Adın sonuna portalın eklediği tür kodları (doğrulama 2026-12-08: ~5.400 adın tamamı bunlardan biriyle bitiyor).
+# Adın sonuna portalın eklediği tür kodları. Gerçek taramada görülenler (doğrulama 2026-12-08, ~56 bin kayıt);
+# kayıtların ~%0,1'inde kod yok, tür adı yazıyla yazılmış (o kayıtlarda legal_form boş kalır).
 # Burada olmayan bir kod gelirse yine tür olarak alınır ve "unknown_legal_form_code" sayacı artar.
 INDIVIDUAL_CODE = "Ա/Ձ"  # անհատ ձեռնարկատեր: bireysel girişimci
 KNOWN_FORM_CODES = frozenset({
     "Ա/Ձ", "ՍՊԸ", "ՓԲԸ", "ԲԲԸ", "ՀԿ", "ԱՍ", "ԱՐՀԿ", "ՀՄ", "Դ/Ձ", "ՀՄԴ", "ՀՈԱԿ", "ԻԱՄ", "Ա/Կ",
     "ՊՈԱԿ", "Պ/Ձ", "Ս/Կ", "Լ(Տ)Ը", "Գ/ԿՏ", "ԿԿ", "Գ/Կ", "ՊՄ", "Ը/Ձ", "ՀՄՏ", "ՋԸ", "ԻԿ", "ԳՄ",
+    "ԿՍ", "ՏՍ", "ԼՄ", "ԱԱՊ", "ՈԱԿ", "Կ(Տ)Ը", "ԱՀ", "ԳԱՁ", "ԱԿՄ", "ՓՊ", "ՊՄՏ", "ՓՁ",
 })
 # Tür kodu biçimi: Ermeni büyük harfleri, "/" ve parantez; en fazla 6 karakter.
 _FORM_CODE_RE = re.compile(r"^[Ա-Ֆ/()]{2,6}$")

@@ -50,7 +50,7 @@ ARMENIAN_LETTERS = "ԱԲԳԴԵԶԷԸԹԺԻԼԽԾԿՀՁՂՃՄՅՆՇՈՉՊՋՌՍՎ
 _ARMENIAN_RUN = re.compile(f"[{ARMENIAN_LETTERS}]{{3,}}")
 CONTROL_SIZE = 300
 CONTROL_SEED = 20261208
-PROGRESS_EVERY = 500  # kaç aramada bir ilerleme log'u
+PROGRESS_EVERY = 100  # kaç aramada bir ilerleme log'u (~1,5 dakika)
 
 PHASE_PLAN, PHASE_CONTROL, PHASE_SNOWBALL, PHASE_DEEP = "plan", "control", "snowball", "deep"
 
