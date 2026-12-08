@@ -27,9 +27,12 @@ Alan notları:
   orijinal değeri (ör. faaliyet "Z", tarih "1900-01-01") raw içinde kalır.
 - CSV'deki "Legal_Form_ID" sütunu (adına rağmen) hukuki biçimin adını içerir.
 - Yöneticiler: "Head" (ხელმძღვანელი) ve "Partner" (პარტნიორი) alanlarından. Ortaklar
-  "Ad-50.0 / Ad" biçimindedir; tire sonrası sayı hisse oranıdır, olmayabilir.
-- Vergi numarası ayrı bir alan olarak yok. Bireysel girişimcilerin kişisel numarası (Personal_no)
-  ham veride (raw) saklanır.
+  "Ad-50.0 / Ad" biçimindedir; tire sonrası sayı hisse oranıdır, olmayabilir. Kaynak eski ve yeni
+  ortakları tarihsiz olarak aynı listede verebilir; bu yüzden bir şirketin hisse toplamı %100'ü
+  aşabilir (doğrulama 2026-12-08: ~950 şirket). Bu kaynağın verisidir, düzeltilmez.
+- Vergi numarası kaynakta ayrı bir sütun değil; Gürcistan Vergi Kanunu md. 66'ya göre türetilir
+  (bkz. tax_id_for): sicile kayıtlı birimlerde sicilin verdiği 9 haneli kimlik kodu, Gürcü vatandaşı
+  bireysel girişimcilerde kimlik kartındaki 11 haneli kişisel numara (Personal_no).
 """
 
 from __future__ import annotations
@@ -70,9 +73,14 @@ UNKNOWN_ACTIVITY = {"Z"}  # kaynakta "საქმიანობა უცნ�
 # Kaynağın "tarih bilinmiyor" yerine koyduğu değerler. Doğrulama (2026-12-07): bu tarihlerdeki kayıtların
 # hepsi pasif; aralarında 1917'de var olmayan hukuki biçimler (limited şirket, bireysel girişimci) var.
 PLACEHOLDER_DATES = {"1900-01-01", "1917-01-01"}
+IE_FORM = "ინდივიდუალური მეწარმე"  # bireysel girişimci
 ROLE_HEAD = "ხელმძღვანელი"
 ROLE_PARTNER = "პარტნიორი"
 _SHARE_RE = re.compile(r"^(.*\S)\s*-\s*(\d+(?:\.\d+)?)$")
+# Kişiler " / " (boşluklu) ile ayrılır. Boşluksuz "/" adın parçasıdır: ör. "ი/მ" (bireysel
+# girişimci kısaltması), "ACDI/VOCA" (doğrulama 2026-12-08: 645 kayıtta adın içinde "/" var).
+_PEOPLE_SEP_RE = re.compile(r"\s+/\s+")
+MAX_SHARE = 100.0
 
 
 def _clean(value: str | None) -> str | None:
@@ -82,16 +90,36 @@ def _clean(value: str | None) -> str | None:
     return None if not value or value in PLACEHOLDERS else value
 
 
+def tax_id_for(row: dict) -> str | None:
+    """Vergi numarası (Gürcistan Vergi Kanunu md. 66).
+
+    - Gürcü vatandaşı bireysel girişimci: kimlik kartındaki 11 haneli kişisel numara.
+    - Diğer birimler (ve kişisel numarası olmayan, ör. yabancı bireysel girişimci): sicilin verdiği
+      9 haneli kimlik kodu.
+    Biçime uymayan değerler vergi numarası sayılmaz (None); orijinali raw içinde kalır.
+    """
+    if _clean(row.get("Legal_Form_ID")) == IE_FORM:
+        personal = (row.get("Personal_no") or "").strip()
+        if re.fullmatch(r"\d{11}", personal):
+            return personal
+    code = (row.get("Legal_Code") or "").strip()
+    return code if re.fullmatch(r"\d{9}", code) else None
+
+
 def parse_people(text: str | None, role: str, with_share: bool) -> list[OfficerRecord]:
-    """'Ad Soyad-50.0 /  Ad Soyad' gibi bir alanı kişilere ayırır (aynı kişi aynı payla iki kez yazılmışsa bir kez)."""
+    """'Ad Soyad-50.0 /  Ad Soyad' gibi bir alanı kişilere ayırır (aynı kişi aynı payla iki kez yazılmışsa bir kez).
+
+    Tire sonrası sayı yalnız 0-100 arasındaysa hisse sayılır; daha büyükse (ör. "შპს ხიდი-2006",
+    "მულტიკ-7777") adın parçasıdır ve ad olduğu gibi kalır.
+    """
     people: list[OfficerRecord] = []
     seen: set[tuple] = set()
-    for part in (text or "").split("/"):
+    for part in _PEOPLE_SEP_RE.split(text or ""):
         part = part.strip()
         if not part:
             continue
         name, share = part, None
-        if with_share and (m := _SHARE_RE.match(part)):
+        if with_share and (m := _SHARE_RE.match(part)) and float(m.group(2)) <= MAX_SHARE:
             name, share = m.group(1), float(m.group(2))
         key = (name, share)
         if key in seen:
@@ -213,7 +241,7 @@ class GeorgiaFetcher(CountryFetcher):
         return CompanyRecord(
             country="GE",
             registration_number=code,
-            tax_id=None,
+            tax_id=tax_id_for(row),
             legal_name=name,
             legal_name_latin=to_latin(name, "ka"),
             legal_form=_clean(row.get("Legal_Form_ID")),

@@ -54,3 +54,29 @@ def test_unsupported_language_raises():
 )
 def test_georgian_national_system(src, expected):
     assert to_latin(src, "ka") == expected
+
+
+# Ermenice: Latin yazılışı bilinen gerçek adlar (BGN/PCGN, kesme işaretsiz)
+@pytest.mark.parametrize(
+    ("hy", "latin"),
+    [
+        ("Երևան", "Yerevan"), ("Գյումրի", "Gyumri"), ("Վանաձոր", "Vanadzor"), ("Ծաղկաձոր", "Tsaghkadzor"),
+        ("Եղեգնաձոր", "Yeghegnadzor"), ("Չարենցավան", "Charentsavan"), ("Ստեփանավան", "Stepanavan"),
+        ("Վաղարշապատ", "Vagharshapat"), ("Իջևան", "Ijevan"), ("Ջերմուկ", "Jermuk"),
+        ("Հովհաննիսյան", "Hovhannisyan"), ("Խաչատրյան", "Khachatryan"), ("Հարությունյան", "Harutyunyan"),
+        ("Մկրտչյան", "Mkrtchyan"), ("Գևորգյան", "Gevorgyan"), ("Ղազարյան", "Ghazaryan"),
+        ("Արդշինբանկ", "Ardshinbank"), ("Զանգեզուր", "Zangezur"),
+    ],
+)
+def test_armenian_known_names(hy, latin):
+    assert to_latin(hy, "hy") == latin
+
+
+def test_armenian_rules_and_case():
+    assert to_latin("ԶԱՆԳԵԶՈՒՐԻ ՊՂՆՁԱՄՈԼԻԲԴԵՆԱՅԻՆ ԿՈՄԲԻՆԱՏ", "hy") == "ZANGEZURI PGHNDZAMOLIBDENAYIN KOMBINAT"
+    assert to_latin("Ոսկեհատ", "hy") == "Voskehat"  # ո kelime başında "vo"
+    assert to_latin("ով", "hy") == "ov"  # istisna
+    assert to_latin("և", "hy") == "yev" and to_latin("Սևան", "hy") == "Sevan"
+    assert to_latin("Երեւան", "hy") == "Yerevan"  # և'nin "եւ" yazımı
+    assert to_latin('"ՅՈՒՔՈՄ" ՍՊԸ', "hy") == '"YUKOM" SPY'
+    assert to_latin("Ucom 2026", "hy") == "Ucom 2026"  # Latin kısımlara dokunulmaz

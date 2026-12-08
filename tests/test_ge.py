@@ -15,10 +15,13 @@ import httpx
 import pytest
 from sqlalchemy import func, select
 
+from corpreg.backfills import backfill_ge_tax_id
 from corpreg.config import AppConfig, Settings, SourceConfig
 from corpreg.countries import ge
-from corpreg.countries.ge import EXPORT_FILE, GeorgiaFetcher, parse_people
+from corpreg.countries.base import FetchContext
+from corpreg.countries.ge import EXPORT_FILE, GeorgiaFetcher, parse_people, tax_id_for
 from corpreg.db.models import Checkpoint, Company, CompanyHistory, Officer
+from corpreg.hashing import content_hash
 from corpreg.http import HttpClient
 from corpreg.runner import run_country
 
@@ -109,7 +112,7 @@ def test_full_run_maps_records(session_factory, settings):
     assert c.city == "ქ. თბილისი"  # ilçe ("ნაძალადევის რაიონი") değil şehir
     assert c.address_full.startswith("საქართველო, თბილისი")
     assert c.source_url == "https://br.geostat.ge/?identificationNumber=200248384"
-    assert c.source_name == "Geostat Business Register" and c.tax_id is None
+    assert c.source_name == "Geostat Business Register" and c.tax_id == "200248384"
     assert officers(session_factory, "200248384") == [
         ("ხელმძღვანელი", "ბესარიონი მოსეშვილი", "Besarioni Moseshvili", None),
         ("პარტნიორი", "ავთანდილ ტაბატაძე", "Avtandil Tabatadze", 50.0),
@@ -127,8 +130,10 @@ def test_full_run_maps_records(session_factory, settings):
 
     ie = get(session_factory, "100000001")
     assert ie.raw["Personal_no"] == "01000000001" and ie.legal_form == "ინდივიდუალური მეწარმე"
+    assert ie.tax_id == "01000000001"  # bireysel girişimcide vergi no = kişisel numara
 
     unknown = get(session_factory, "256")
+    assert unknown.tax_id is None  # 9 haneli değil: vergi numarası sayılmaz
     assert unknown.status == "unknown" and unknown.legal_form is None and unknown.city is None
     assert unknown.activity_code is None and unknown.activity_description is None and unknown.incorporation_date is None
 
@@ -232,3 +237,62 @@ def test_parse_people():
     assert [(p.name, p.share_percent) for p in people] == [("ა ბ", 50.0), ("გ დ", None), ("ე-ვ ზ", 12.5)]
     assert parse_people(None, "ხელმძღვანელი", with_share=False) == []
     assert parse_people("ა-ბ", "ხელმძღვანელი", with_share=False)[0].name == "ა-ბ"  # yöneticide pay yok
+
+
+def test_parse_people_real_edge_cases():
+    # Gerçek veriden: boşluksuz "/" adın parçasıdır, ayırıcı değildir
+    people = parse_people("''ი/მ მაყვალა ბერიძე'' - 100", "პარტნიორი", with_share=True)
+    assert [(p.name, p.share_percent) for p in people] == [("''ი/მ მაყვალა ბერიძე''", 100.0)]
+    people = parse_people("ეისიდიაი/ვოკა (ACDI/VOCA)", "პარტნიორი", with_share=True)
+    assert [p.name for p in people] == ["ეისიდიაი/ვოკა (ACDI/VOCA)"]
+    people = parse_people("ა ბ-38.0 /  ალექსი ქარდავა (დაბ.: 5/04/1925წ.)-1.0", "პარტნიორი", with_share=True)
+    assert [(p.name, p.share_percent) for p in people] == [("ა ბ", 38.0), ("ალექსი ქარდავა (დაბ.: 5/04/1925წ.)", 1.0)]
+    # 100'den büyük sayı hisse değil, adın parçası
+    for text in ("შპს ხიდი-2006", "მულტიკ-7777", "კახა ჯაფარიძე - 305"):
+        (p,) = parse_people(text, "პარტნიორი", with_share=True)
+        assert (p.name, p.share_percent) == (text, None)
+    assert parse_people("ა ბ-100.0", "პარტნიორი", with_share=True)[0].share_percent == 100.0
+    assert parse_people("ა ბ-0.0", "პარტნიორი", with_share=True)[0].share_percent == 0.0
+
+
+@pytest.mark.parametrize(
+    ("form", "code", "personal", "expected"),
+    [
+        ("შეზღუდული პასუხისმგებლობის საზოგადოება", "200248384", "", "200248384"),
+        ("ინდივიდუალური მეწარმე", "01001000003", "01001000003", "01001000003"),
+        ("ინდივიდუალური მეწარმე", "1001000003", "01001000003", "01001000003"),  # 10 haneli eski kod
+        ("ინდივიდუალური მეწარმე", "345678901", "", "345678901"),  # kişisel numarası yok (ör. yabancı)
+        ("ინდივიდუალური მეწარმე", "1001000003", "", None),  # ne 11 haneli kişisel no ne 9 haneli kod
+        ("ინდივიდუალური მეწარმე", "345678901", "0100000000", "345678901"),  # 10 haneli kişisel no geçersiz
+        ("გაურკვეველი", "14089408", "", None),  # yabancı sicil numarası
+        ("შეზღუდული პასუხისმგებლობის საზოგადოება", "2002487845", "", None),
+    ],
+)
+def test_tax_id_for(form, code, personal, expected):
+    assert tax_id_for({"Legal_Form_ID": form, "Legal_Code": code, "Personal_no": personal}) == expected
+
+
+def test_backfill_fills_tax_id_without_history(session_factory, engine, settings):
+    """Eski kodla yazılmış kayıtlar (tax_id yok) tek seferde doldurulur, geçmişe satır yazılmaz."""
+    fake = FakeGeostat()
+    run(session_factory, settings, fake)
+    # Eski kodun bıraktığı durumu canlandır: vergi no boş, özet de vergi no olmadan hesaplanmış
+    fetcher = GeorgiaFetcher()
+    ctx = FetchContext(country="GE", http=None, settings=settings, config=SourceConfig())
+    with session_factory() as s:
+        for c in s.scalars(select(Company)):
+            rec = fetcher._to_record(ctx, c.raw)
+            c.tax_id, c.content_hash = None, content_hash(rec.model_copy(update={"tax_id": None}))
+        changed = s.get(Company, "GE:216297950")  # bu kaydın kaynağı "değişmiş" olsun
+        changed.content_hash = "eski-ozet"
+        s.commit()
+
+    with engine.begin() as conn:
+        stats = backfill_ge_tax_id(conn)
+    assert stats["updated"] == 3 and stats["no_tax_id"] == 1 and stats["skipped_hash_mismatch"] == 1
+    assert get(session_factory, "200248384").tax_id == "200248384"
+    assert get(session_factory, "216297950").tax_id is None  # özeti tutmayana dokunulmadı
+    assert count(session_factory, CompanyHistory) == 0
+
+    r = run(session_factory, settings, fake, "incremental")
+    assert r.status == "success" and r.stats["unchanged"] == 4 and r.stats["updated"] == 1
