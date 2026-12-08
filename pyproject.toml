@@ -33,7 +33,7 @@ corpreg = "corpreg.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-corpreg = ["migrations/*.py", "migrations/versions/*.py", "migrations/*.mako"]
+corpreg = ["migrations/*.py", "migrations/versions/*.py", "migrations/*.mako", "reference/*.json.gz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
