@@ -10,6 +10,10 @@ o ana kadar gelen kayıtları veritabanına yazdıktan SONRA bu işareti aynı i
 kaydeder. Böylece checkpoint hiçbir zaman henüz yazılmamış kayıtların önüne geçmez.
 Bir sonraki çalıştırmada modül `ctx.get_checkpoint(task)` ile kaldığı yeri okur.
 `state=None` olan işaret checkpoint'i siler (tarama bitti demektir).
+`final=True` olan işaret ise hemen değil, çalıştırma tüm kontrollerden (atlanan kayıt oranı,
+görünmeyen kayıt işaretlemesi) başarıyla geçtikten SONRA kaydedilir. "Bu dosya işlendi" gibi,
+bir sonraki çalıştırmanın işi atlamasına yol açan işaretler için kullanılır: çalıştırma başarısız
+olursa iş tamamlanmış sayılmaz ve bir sonraki çalıştırma yeniden dener.
 
 Kaynakta artık görünmeyen kayıtlar:
 Modül, kaynağın TAM listesini baştan sona dolaştığında bir `SnapshotComplete(started_at)` üretir.
@@ -44,6 +48,7 @@ MAX_ERROR_SAMPLES = 20
 class CheckpointMark(NamedTuple):
     task: str
     state: dict | None
+    final: bool = False
 
 
 class SnapshotComplete(NamedTuple):

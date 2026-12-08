@@ -35,7 +35,17 @@ class Settings(BaseSettings):
     log_dir: Path = Path("logs")
     data_dir: Path = Path("data")  # indirilen referans dosyaları (ör. faaliyet sınıflandırmaları)
     gemi_api_key: str | None = None
+    # Tüm istekler için proxy. Ülkeye özel proxy (ör. PROXY_URL_BG) varsa o ülkede onun yerine kullanılır.
     http_proxy_url: str | None = None
+    proxy_url_gr: str | None = None
+    proxy_url_rs: str | None = None
+    proxy_url_bg: str | None = None
+    proxy_url_ge: str | None = None
+    proxy_url_am: str | None = None
+
+    def country_proxy(self, code: str) -> str | None:
+        """.env'deki ülkeye özel proxy (PROXY_URL_<ÜLKE>), yoksa None."""
+        return getattr(self, f"proxy_url_{code.lower()}", None)
 
     @property
     def db_url(self) -> str:
@@ -79,11 +89,20 @@ class AppConfig(BaseModel):
     countries: dict[str, dict] = {}
     base_dir: Path | None = None  # config.yaml'ın klasörü (göreli dosya yolları için)
 
-    def for_country(self, code: str, fallback_proxy: str | None = None) -> SourceConfig:
-        """Varsayılanları ülkeye özel değerlerle birleştirip döndürür."""
+    def for_country(
+        self, code: str, fallback_proxy: str | None = None, override_proxy: str | None = None
+    ) -> SourceConfig:
+        """Varsayılanları ülkeye özel değerlerle birleştirip döndürür.
+
+        Proxy önceliği: override_proxy (.env'de PROXY_URL_<ÜLKE>) > config.yaml'daki ülke proxy'si >
+        fallback_proxy (.env'de HTTP_PROXY_URL). Şifre içeren proxy adresleri repoya girmesin diye
+        .env'de tutulmalıdır.
+        """
         merged = self.defaults.model_dump() | self.countries.get(code, {})
         cfg = SourceConfig(**merged)
-        if cfg.proxy is None and fallback_proxy:
+        if override_proxy:
+            cfg.proxy = override_proxy
+        elif cfg.proxy is None and fallback_proxy:
             cfg.proxy = fallback_proxy
         if self.base_dir is not None:
             cfg.extra_ca_files = [str((self.base_dir / p).resolve()) for p in cfg.extra_ca_files]

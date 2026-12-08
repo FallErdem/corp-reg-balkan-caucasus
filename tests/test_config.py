@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from corpreg.config import load_app_config
+from corpreg.config import Settings, load_app_config
 
 
 def test_country_overrides_defaults(tmp_path: Path):
@@ -24,6 +24,21 @@ def test_proxy_fallback(tmp_path: Path):
     assert cfg.for_country("BG", "http://genel:2").proxy == "http://bg-proxy:1"
     assert cfg.for_country("GE", "http://genel:2").proxy == "http://genel:2"
     assert cfg.for_country("GE").proxy is None
+
+
+def test_country_proxy_from_env_overrides_config_and_global(tmp_path: Path):
+    env = tmp_path / ".env"
+    env.write_text("HTTP_PROXY_URL=http://genel:2\nPROXY_URL_BG=http://bg-env:3\n", encoding="utf-8")
+    settings = Settings(_env_file=env)
+    assert settings.country_proxy("BG") == "http://bg-env:3" and settings.country_proxy("GE") is None
+
+    p = tmp_path / "config.yaml"
+    p.write_text("countries:\n  BG:\n    proxy: http://bg-yaml:1\n", encoding="utf-8")
+    cfg = load_app_config(p)
+    bg = cfg.for_country("BG", settings.http_proxy_url, settings.country_proxy("BG"))
+    ge = cfg.for_country("GE", settings.http_proxy_url, settings.country_proxy("GE"))
+    assert bg.proxy == "http://bg-env:3"  # .env'deki ülke proxy'si en öncelikli
+    assert ge.proxy == "http://genel:2"
 
 
 def test_missing_file_gives_defaults(tmp_path: Path):

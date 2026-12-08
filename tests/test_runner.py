@@ -67,6 +67,37 @@ def test_failure_keeps_progress_and_resume_continues(session_factory):
         assert s.scalar(select(func.count()).select_from(Company)) == 10
 
 
+class FinalMarkFetcher(CountryFetcher):
+    """3 kayıt, ardından final checkpoint; fail_after verilirse işaretten sonra hata fırlatır."""
+
+    code = "RS"
+    source_name = "test"
+
+    def __init__(self, fail_after=False):
+        self.fail_after = fail_after
+
+    def iter_full(self, ctx):
+        for i in range(3):
+            yield CompanyRecord(country="RS", registration_number=str(i), source_name="test")
+        yield CheckpointMark("snapshot", {"file_date": "2026-11-30"}, final=True)
+        if self.fail_after:
+            raise ConnectionError("son adımda koptu")
+
+
+def test_final_checkpoint_saved_only_on_success(session_factory):
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory,
+                    fetcher=FinalMarkFetcher(fail_after=True), http=_http())
+    assert r.status == "failed"
+    with session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(Company)) == 3  # kayıtlar korunur
+        assert s.get(Checkpoint, ("RS", "snapshot")) is None  # ama iş bitmiş sayılmaz
+
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=FinalMarkFetcher(), http=_http())
+    assert r.status == "success"
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("RS", "snapshot")).state == {"file_date": "2026-11-30"}
+
+
 def test_missing_country_module_fails_only_that_country(session_factory):
     r = run_country("AM", "incremental", SETTINGS, APP_CFG, session_factory)
     assert r.status == "failed" and "henüz yok" in r.error

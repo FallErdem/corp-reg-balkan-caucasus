@@ -4,6 +4,7 @@
 geçmiş ve "kaynakta görünmeyen" işaretlemesi de birlikte test edilir.
 """
 
+import os
 from datetime import date
 
 import pytest
@@ -151,13 +152,50 @@ def test_refresh_ids_processes_only_requested(session_factory, settings):
     assert "marked_missing" not in r.stats
 
 
-def test_missing_reference_does_not_stop_the_run(session_factory, settings):
+def test_missing_reference_without_cache_fails_the_run_without_writes(session_factory, settings):
+    # Tablo yoksa faaliyet adları boş yazılırdı; tablo sonradan gelince tüm kayıtlar "değişmiş"
+    # görünüp gereksiz geçmiş kaydı oluşurdu. Bu yüzden çalıştırma hiçbir şey yazmadan durur.
     fake = FakeApr()
     fake.xlsx = None
     r = run(session_factory, settings, fake)
-    assert r.status == "success" and r.stats["activity_reference_unavailable"] == 1
-    posta = get(session_factory, "07461429")
-    assert posta.activity_code == "5310" and posta.activity_scheme is None and posta.activity_description is None
+    assert r.status == "failed" and "faaliyet sınıflandırma tablosu" in r.error
+    assert count(session_factory, Company) == 0
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("RS", "snapshot")) is None
+
+
+def test_reference_download_failure_uses_cached_copy(session_factory, settings):
+    fake = FakeApr()
+    assert run(session_factory, settings, fake).status == "success"  # tablo önbelleğe alındı
+    cache = settings.data_dir / "reference"
+    for f in cache.iterdir():  # önbellek eskimiş olsun -> yeniden indirmeyi denesin
+        os.utime(f, (0, 0))
+    fake.xlsx = None
+    fake.companies["DatumPreseka"] = fake.financial["DatumPreseka"] = "2026-12-31"
+    r = run(session_factory, settings, fake, "incremental")
+    assert r.status == "success", r.error
+    assert r.stats["updated"] == 0 and r.stats["unchanged"] == 13  # sahte değişiklik yok
+
+
+def test_failed_run_does_not_save_snapshot_date_so_next_incremental_retries(session_factory, settings, monkeypatch):
+    import corpreg.runner as runner_mod
+
+    monkeypatch.setattr(runner_mod, "MIN_RECORDS_FOR_SKIP_CHECK", 1)  # örnek dosya 13 kayıt
+    fake = FakeApr()
+    good = fake.snapshot()
+    for mb in ("17002635", "17003313"):  # 2/13 kayıt bozuk: %5 eşiğini aşar
+        del fake.companies["Podaci"][mb]["PoslovnoIme"]
+    r = run(session_factory, settings, fake, "full")
+    assert r.status == "failed" and "Atlanan kayıt oranı" in r.error
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("RS", "snapshot")) is None  # dosya "işlendi" sayılmadı
+
+    fake.companies, fake.financial = good  # aynı tarihli dosya, bu kez düzgün
+    r = run(session_factory, settings, fake, "incremental")
+    assert "source_unchanged" not in r.stats  # atlanmadı, yeniden işlendi
+    assert r.status == "success" and r.stats["inserted"] == 2
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("RS", "snapshot")) is not None
 
 
 def test_financials_endpoint_down_fails_the_run_without_partial_writes(session_factory, settings):

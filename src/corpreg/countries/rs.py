@@ -30,7 +30,7 @@ from datetime import date
 from corpreg.countries import register
 from corpreg.countries.base import CheckpointMark, CountryFetcher, FetchContext, Item, SnapshotComplete
 from corpreg.records import CompanyRecord, FinancialRecord
-from corpreg.reference.rs_activities import RsActivityReference, load_reference
+from corpreg.reference.rs_activities import TABELA_VEZA_URL, RsActivityReference, load_reference
 from corpreg.translit import to_latin
 
 COMPANIES_URL = "https://openapi.apr.gov.rs/api/opendata/companies"
@@ -95,15 +95,20 @@ class SerbiaFetcher(CountryFetcher):
         # görünür ve gereksiz geçmiş kayıtları oluşur. Hata çalıştırmayı "failed" yapar, sonra tekrar denenir.
         financials_date, financials = _podaci(ctx.http.get_json(FINANCIALS_URL), "finansal")
 
+        # Faaliyet sınıflandırması olmadan devam edilmez: aksi halde faaliyet adı/sınıflandırması
+        # boş yazılır, tablo sonradan gelince tüm kayıtlar "değişmiş" görünür ve gereksiz geçmiş
+        # kayıtları oluşur. (İndirme başarısız olsa da eldeki kopya varsa o kullanılır; bu hata
+        # yalnız elde hiç kopya yokken olur.)
         ref = load_reference(ctx.settings.data_dir, ctx.http)
         if ref is None:
-            ctx.stats["activity_reference_unavailable"] = 1
-            default_scheme = None
-        else:
-            default_scheme = ref.default_scheme(
-                str(row.get("SifraDelatnosti")) for row in companies.values() if isinstance(row, dict)
+            raise RuntimeError(
+                "RS faaliyet sınıflandırma tablosu indirilemedi ve elde kopyası yok "
+                f"({TABELA_VEZA_URL}). Bağlantıyı kontrol edip tekrar çalıştırın."
             )
-            ctx.log.info("RS: dosyanın faaliyet sınıflandırması %s olarak belirlendi", default_scheme)
+        default_scheme = ref.default_scheme(
+            str(row.get("SifraDelatnosti")) for row in companies.values() if isinstance(row, dict)
+        )
+        ctx.log.info("RS: dosyanın faaliyet sınıflandırması %s olarak belirlendi", default_scheme)
 
         targets = companies if only is None else {mb: companies[mb] for mb in only if mb in companies}
         if only is not None:
@@ -119,8 +124,12 @@ class SerbiaFetcher(CountryFetcher):
 
         if only is None:
             ctx.stats["financials_without_company"] = len(set(financials) - set(companies))
+            # final=True: dosya tarihi yalnız çalıştırma başarıyla biterse kaydedilir; aksi halde
+            # bir sonraki incremental çalıştırma aynı dosyayı "işlendi" sanıp atlamaz.
             yield CheckpointMark(
-                SNAPSHOT_TASK, {"companies_date": companies_date, "financials_date": financials_date}
+                SNAPSHOT_TASK,
+                {"companies_date": companies_date, "financials_date": financials_date},
+                final=True,
             )
             yield SnapshotComplete(ctx.run_started_at)
 

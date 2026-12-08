@@ -149,3 +149,32 @@ def test_failed_download_leaves_no_file(tmp_path):
     with pytest.raises(httpx.HTTPStatusError):
         http.download("https://example.test/export", dest)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_requests_go_through_configured_proxy():
+    """Ülke proxy'si gerçekten kullanılıyor mu: yerel bir sahte proxy isteği yakalamalı."""
+    import http.server
+    import threading
+
+    seen = []
+
+    class Proxy(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            seen.append(self.path)  # proxy'ye gelen istekte tam adres bulunur
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Proxy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        cfg = SourceConfig(requests_per_minute=0, max_retries=1, proxy=f"http://127.0.0.1:{server.server_port}")
+        with HttpClient(cfg) as client:
+            assert client.get("http://kaynak.example/veri").text == "ok"
+    finally:
+        server.shutdown()
+    assert seen == ["http://kaynak.example/veri"]

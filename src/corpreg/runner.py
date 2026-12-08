@@ -8,7 +8,8 @@ Akış:
 2. `runs` tablosuna "running" durumunda bir satır açılır; ülkenin checkpoint'leri okunur.
 3. Modülün ürettiği kayıtlar `batch_size` kadar birikince veritabanına yazılır ve commit edilir.
    Modül bir CheckpointMark ürettiğinde, önce bekleyen kayıtlar yazılır, sonra checkpoint aynı
-   işlemde kaydedilir.
+   işlemde kaydedilir. `final=True` olan checkpoint'ler ise ancak 4. ve 5. adımlar başarılı
+   olursa kaydedilir.
 4. Modül SnapshotComplete ürettiyse (kaynağın tam listesi dolaşıldı) ve çalıştırma başarılıysa,
    bu taramada görülmeyen kayıtlar `missing_since` ile işaretlenir.
 5. Atlanan kayıt oranı eşiği aşarsa çalıştırma "failed" sayılır (kaynağın biçimi değişmiş olabilir).
@@ -179,7 +180,7 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
             if code not in registry:
                 raise RuntimeError(f"{code} için ülke modülü henüz yok")
             fetcher = registry[code]()
-        cfg = app_cfg.for_country(code, settings.http_proxy_url)
+        cfg = app_cfg.for_country(code, settings.http_proxy_url, settings.country_proxy(code))
         own_http = http is None
         http = http or HttpClient(cfg, headers=fetcher.http_headers(settings))
         try:
@@ -196,6 +197,7 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
 
             buffer: list[CompanyRecord] = []
             snapshot_since: datetime | None = None
+            final_marks: list[CheckpointMark] = []  # yalnız çalıştırma başarılı olursa kaydedilir
 
             def flush(mark: CheckpointMark | None = None) -> None:
                 if not buffer and mark is None:
@@ -211,7 +213,10 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
 
             try:
                 for item in items:
-                    if isinstance(item, CheckpointMark):
+                    if isinstance(item, CheckpointMark) and item.final:
+                        flush()
+                        final_marks.append(item)
+                    elif isinstance(item, CheckpointMark):
                         flush(item)
                     elif isinstance(item, SnapshotComplete):
                         flush()
@@ -237,18 +242,22 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
                     f"run istatistiklerindeki error_samples'a bakın."
                 )
 
-            # --- 4. kaynakta görünmeyen kayıtlar ---
-            if snapshot_since is not None:
+            # --- 4. kaynakta görünmeyen kayıtlar + başarıya bağlı checkpoint'ler (tek işlemde) ---
+            if snapshot_since is not None or final_marks:
                 with session_factory() as s:
-                    _mark_missing(s, code, snapshot_since, cfg, stats)
+                    if snapshot_since is not None:
+                        _mark_missing(s, code, snapshot_since, cfg, stats)
+                    for mark in final_marks:
+                        _save_checkpoint(s, code, mark)
                     s.commit()
         finally:
             if own_http:
                 http.close()
     except KeyboardInterrupt:
-        # Ctrl+C: kayıtlar ve checkpoint korunur; bir sonraki çalıştırma kaldığı yerden devam eder
+        # Ctrl+C ya da SIGTERM (docker stop): kayıtlar ve checkpoint korunur;
+        # bir sonraki çalıştırma kaldığı yerden devam eder
         interrupted = True
-        error = "Kullanıcı tarafından durduruldu (Ctrl+C)"
+        error = "Durduruldu (Ctrl+C ya da docker stop)"
     except Exception as e:  # noqa: BLE001 - hata run kaydına yazılır, çağıran karar verir
         error = f"{e!r}\n{traceback.format_exc()}"
         log.error("%s çalıştırması başarısız: %r", code, e)

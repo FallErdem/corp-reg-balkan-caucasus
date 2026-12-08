@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 from enum import Enum
 from pathlib import Path
 
@@ -33,6 +34,28 @@ def main(verbose: bool = typer.Option(False, "--verbose", "-v", help="Ayrıntıl
 
 def _session_factory():
     return make_session_factory(make_engine(get_settings().db_url))
+
+
+def _stop_cleanly_on_sigterm() -> None:
+    """`docker stop` / `kill` (SIGTERM) gelince Ctrl+C gibi davranır.
+
+    Böylece çalıştırma "interrupted" olarak kapatılır, yazılan kayıtlar ve checkpoint korunur.
+    (Docker'da program 1 numaralı süreçtir; işleyici yoksa sinyali yok sayar ve Docker 10 sn
+    sonra programı zorla öldürür.)
+    """
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+
+
+def _select_countries(requested: str) -> tuple[list[str], list[str]]:
+    """Çalıştırılacak ve modülü henüz olmadığı için atlanacak ülkeleri ayırır.
+
+    Modülü yüklenirken hata veren ülke atlanmaz: çalıştırılır ki hata "failed" olarak görünsün.
+    """
+    registry = load_all()
+    codes = list(COUNTRY_CODES) if requested == "ALL" else [requested]
+    runnable = [c for c in codes if c in registry or c in LOAD_ERRORS]
+    missing = [c for c in codes if c not in runnable]
+    return runnable, missing
 
 
 def _print_results(results) -> int:
@@ -83,9 +106,15 @@ def run(
     mode: Mode = typer.Option(Mode.incremental, "--mode", "-m", help="full: tam tarama, incremental: yalnız yeni/değişen"),
 ) -> None:
     """Bir ülkenin (ya da tümünün) verisini çeker ve veritabanına yazar."""
+    codes, missing = _select_countries(country.value)
+    for code in missing:
+        typer.echo(f"[{code}] atlandı: bu ülkenin modülü henüz yok", err=country.value != "ALL")
+    if not codes:
+        # Tek ülke istendi ve modülü yok: bu bir hatadır. ALL'da ise yalnız atlanır.
+        raise typer.Exit(1 if country.value != "ALL" else 0)
     settings = get_settings()
     app_cfg = load_app_config(settings.config_path)
-    codes = list(COUNTRY_CODES) if country.value == "ALL" else [country.value]
+    _stop_cleanly_on_sigterm()
     results = run_many(codes, mode.value, settings, app_cfg, _session_factory())
     raise typer.Exit(_print_results(results))
 
@@ -97,8 +126,13 @@ def refresh_ids(
 ) -> None:
     """Dosyadaki kayıt numaralarını kaynaktan anında tazeler."""
     ids = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    codes, _ = _select_countries(country.value)
+    if not codes:
+        typer.echo(f"[{country.value}] bu ülkenin modülü henüz yok", err=True)
+        raise typer.Exit(1)
     settings = get_settings()
     app_cfg = load_app_config(settings.config_path)
+    _stop_cleanly_on_sigterm()
     result = run_country(country.value, "refresh", settings, app_cfg, _session_factory(), ids=ids)
     raise typer.Exit(_print_results([result]))
 
