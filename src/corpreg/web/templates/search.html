@@ -94,7 +94,7 @@
       {% for c in result.rows %}
         <tr>
           <td>{{ m.country(c.country, short=true) }}</td>
-          <td style="max-width: 360px">{{ m.company_name(c) }}</td>
+          <td>{{ m.company_name(c) }}</td>
           <td class="mono small">{{ c.registration_number }}</td>
           <td class="small" style="max-width: 240px">{% if c.legal_form %}{{ m.dual(c.legal_form, c.country, with_meaning=true) }}{% endif %}</td>
           <td>{{ m.status(c.status) }}</td>

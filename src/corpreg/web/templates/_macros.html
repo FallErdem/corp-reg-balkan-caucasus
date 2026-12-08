@@ -23,7 +23,7 @@
 {%- endmacro %}
 
 {% macro company_name(c) -%}
-  <span class="dual">
+  <span class="dual co-name">
     <a class="cell-title" href="/sirket/{{ c.record_id }}">{{ c.legal_name_latin or c.legal_name or '–' }}</a>
     {%- if c.legal_name_latin and c.legal_name and c.legal_name_latin != c.legal_name %}<span class="orig">{{ c.legal_name }}</span>{% endif %}
   </span>

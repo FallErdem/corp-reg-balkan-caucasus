@@ -329,7 +329,8 @@ def city_from_address(address: str | None) -> str | None:
 #               checkpoint'e yazılır; runner kayıtları veritabanına yazdıktan SONRA kaydettiği için kesintide
 #               en fazla son DETAIL_CHECKPOINT_EVERY kayıt yeniden çekilir, kayıt kaybolmaz.
 #   tins      : SRC'de olup detaylarda görülmeyen vergi numaraları tek tek aranır (kesin eşleşme). Böylece adı
-#               aramayla ayırt edilemeyen (çok yaygın adlı) kayıtlar da bulunur.
+#               aramayla ayırt edilemeyen (çok yaygın adlı) kayıtlar da bulunur. Bulunan her yeni kayıt hemen
+#               (checkpoint'le birlikte) yazılır, bulma dosyasındaki işareti ondan sonra konur; kesintide kaybolmaz.
 #   finishing : tarama tamamlandı; runner görünmeyen kayıtları işaretler, checkpoint silinir.
 #
 # Seçenekler (config.yaml -> countries.AM.options):
@@ -414,13 +415,20 @@ class ArmeniaFetcher(CountryFetcher):
                 return None
             raise
 
-    def _record(self, ctx: FetchContext, store, uid: str) -> CompanyRecord | None:
+    def _record(self, ctx: FetchContext, store, uid: str, mark: bool = True) -> CompanyRecord | None:
+        """Kaydın sayfasını çekip CompanyRecord üretir. mark=True ise bulma dosyasında "detayı çekildi"
+        diye işaretler; False ise işaretlemeyi çağıran yapar (bkz. _tin_phase)."""
         html = self._page_html(ctx, uid)
         if html is None:
             return None
         rec = ctx.safe_record(lambda: build_record(uid, parse_company(html), ctx.stats), source_id=uid)
-        store.mark_detail(uid, rec.registration_number if rec else None, rec.tax_id if rec else None)
+        if mark or rec is None:
+            self._mark(store, uid, rec)
         return rec
+
+    @staticmethod
+    def _mark(store, uid: str, rec: CompanyRecord | None) -> None:
+        store.mark_detail(uid, rec.registration_number if rec else None, rec.tax_id if rec else None)
 
     # --- tarama durumu ---
     @staticmethod
@@ -529,10 +537,17 @@ class ArmeniaFetcher(CountryFetcher):
                     if store.has_detail(hit.uid) or (is_individual(hit.title) and not include):
                         continue
                     store.add_item(hit.uid, hit.title, query=tin)
-                    rec = self._record(ctx, store, hit.uid)
+                    rec = self._record(ctx, store, hit.uid, mark=False)
                     if rec is not None:
                         ctx.stats["am_tin_new_records"] += 1
                         yield rec
+                        # Bu aşamada kaldığı yer kayıtlardan değil bulma dosyasındaki işaretlerden anlaşılır:
+                        # işaretli kayıt bir daha çekilmez. Bu yüzden kayıt önce veritabanına yazılır
+                        # (checkpoint ile birlikte), işaret ancak ondan SONRA konur. Arada kesilirse kayıt
+                        # işaretsiz kalır ve bir sonraki çalıştırma bu vergi numarasından devam edip onu
+                        # yeniden çeker. (tin_index=i: bu numaranın diğer sonuçları da yeniden kontrol edilir.)
+                        yield CheckpointMark(SCAN_TASK, {**cp, "tin_index": i})
+                        self._mark(store, hit.uid, rec)
             if (i + 1) % TIN_CHECKPOINT_EVERY == 0:
                 yield CheckpointMark(SCAN_TASK, {**cp, "tin_index": i + 1})
 

@@ -199,7 +199,8 @@ def test_missing_store_restarts_scan(session_factory, settings, monkeypatch):
     portal.fail_on_page = "200"
     with pytest.raises(KeyboardInterrupt):
         run(session_factory, settings, portal)
-    assert checkpoints(session_factory) == 1
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("AM", am.SCAN_TASK)) is not None
     ArmeniaFetcher._remove_store(store_path(settings))  # bulma dosyası kayboldu
     portal.fail_on_page = None
     r = run(session_factory, settings, portal)
@@ -241,3 +242,29 @@ def test_broken_company_page_is_skipped_not_fatal(session_factory, settings, mon
     r = run(session_factory, settings, FakePortal())
     assert r.status == "success", r.error  # az kayıtta oran kontrolü yapılmaz
     assert r.stats["skipped"] == 1 and "264.140.0000200" not in companies(session_factory)
+
+
+def test_interrupted_tin_phase_does_not_lose_found_record(session_factory, settings, monkeypatch):
+    """Vergi numarasıyla bulunan kayıt yazılırken süreç kesilirse kayıt kaybolmamalı: bulma dosyasındaki işareti
+    ancak kayıt veritabanına yazıldıktan sonra konur, bir sonraki çalıştırma onu yeniden çeker."""
+    from corpreg import runner
+
+    real_apply = runner.apply_batch
+    state = {"fail": True}
+
+    def apply_batch(session, records, now):
+        if state["fail"] and any(r.registration_number == "264.110.0000300" for r in records):
+            raise KeyboardInterrupt  # 300 yazılırken kesildi
+        return real_apply(session, records, now)
+
+    monkeypatch.setattr(runner, "apply_batch", apply_batch)
+    portal = FakePortal()
+    with pytest.raises(KeyboardInterrupt):
+        run(session_factory, settings, portal)
+    assert "264.110.0000300" not in companies(session_factory)
+
+    state["fail"] = False
+    r = run(session_factory, settings, portal)
+    assert r.status == "success", r.error
+    assert "264.110.0000300" in companies(session_factory)
+    assert portal.calls["/hy/companies/300"] == 2  # yeniden çekildi

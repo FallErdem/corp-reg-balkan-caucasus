@@ -37,6 +37,7 @@ class FakeGeostat:
         self.rows = list(reader)
         self.total: int | None = None  # None: satır sayısı kadar bildir
         self.calls: Counter = Counter()
+        self.bom = False  # True: CSV yanıtları UTF-8 BOM ile başlar
 
     def csv_text(self, rows) -> str:
         buf = io.StringIO()
@@ -57,7 +58,7 @@ class FakeGeostat:
         if path == "/api/documents/export":
             wanted = params.get("identificationNumber")
             rows = [r for r in self.rows if wanted is None or r[0] == wanted]
-            return httpx.Response(200, content=self.csv_text(rows).encode())
+            return httpx.Response(200, content=(b"\xef\xbb\xbf" if self.bom else b"") + self.csv_text(rows).encode())
         if path == "/api/documents":
             total = len(self.rows) if self.total is None else self.total
             body = {"data": [], "pagination": {"limit": 1, "page": 1, "total": total, "totalPages": total}}
@@ -296,3 +297,13 @@ def test_backfill_fills_tax_id_without_history(session_factory, engine, settings
 
     r = run(session_factory, settings, fake, "incremental")
     assert r.status == "success" and r.stats["unchanged"] == 4 and r.stats["updated"] == 1
+
+
+
+def test_refresh_ids_handles_bom(session_factory, settings):
+    """Tek kayıt tazelemede yanıt BOM ile başlarsa da sütun adları doğru okunmalı (tam taramadaki gibi)."""
+    fake = FakeGeostat()
+    fake.bom = True
+    r = run(session_factory, settings, fake, "refresh", ids=["216297950"])
+    assert r.status == "success", r.error
+    assert r.stats["inserted"] == 1 and "ids_not_found" not in r.stats

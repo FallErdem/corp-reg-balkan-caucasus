@@ -13,6 +13,9 @@ Akış:
 4. Modül SnapshotComplete ürettiyse (kaynağın tam listesi dolaşıldı) ve çalıştırma başarılıysa,
    bu taramada görülmeyen kayıtlar `missing_since` ile işaretlenir.
 5. Atlanan kayıt oranı eşiği aşarsa çalıştırma "failed" sayılır (kaynağın biçimi değişmiş olabilir).
+   Kaldığı yerden devam eden taramalarda oran taramanın tamamı üzerinden hesaplanır: sayaçlar her
+   checkpoint'le birlikte TOTALS_TASK'a yazılır, çalıştırma başarıyla bitince silinir. (Yoksa sonda
+   başarısız olan bir taramanın ikinci denemesi yalnız son adımı yapıp sıfır kayıtla "başarılı" olurdu.)
 6. `runs` satırı "success" / "failed" / "interrupted" olarak kapatılır.
 
 Bir ülkede hata olursa yalnız o ülkenin çalıştırması "failed" olur; o ana kadar yazılan kayıtlar
@@ -45,6 +48,7 @@ log = logging.getLogger(__name__)
 
 MODES = ("full", "incremental", "refresh")
 MIN_RECORDS_FOR_SKIP_CHECK = 20
+TOTALS_TASK = "_skip_totals"  # yarım kalan taramanın önceki çalıştırmalarındaki kayıt/atlanan sayıları
 
 
 @dataclass
@@ -186,6 +190,9 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
         try:
             with session_factory() as s:
                 checkpoints = _load_checkpoints(s, code)
+            track_totals = mode != "refresh"
+            prior = (checkpoints.pop(TOTALS_TASK, None) or {}) if track_totals else {}
+            prior_fetched, prior_skipped = int(prior.get("fetched", 0)), int(prior.get("skipped", 0))
             ctx = FetchContext(country=code, http=http, settings=settings, config=cfg,
                                checkpoints=checkpoints, run_started_at=started)
             if mode == "full":
@@ -206,6 +213,10 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
                     stats.update(apply_batch(s, buffer, _now()))
                     if mark is not None:
                         _save_checkpoint(s, code, mark)
+                        if track_totals and mark.state is not None:
+                            totals = {"fetched": prior_fetched + stats["fetched"] + len(buffer),
+                                      "skipped": prior_skipped + ctx.stats.get("skipped", 0)}
+                            _save_checkpoint(s, code, CheckpointMark(TOTALS_TASK, totals))
                     s.commit()
                 stats["fetched"] += len(buffer)
                 buffer.clear()
@@ -233,22 +244,26 @@ def _run_locked(code, mode, settings, app_cfg, session_factory, ids, fetcher, ht
                     stats["error_samples"] = ctx.error_samples
 
             # --- 5. atlanan kayıt oranı ---
-            skipped = ctx.stats.get("skipped", 0)
-            total = stats["fetched"] + skipped
+            skipped = prior_skipped + ctx.stats.get("skipped", 0)
+            total = prior_fetched + stats["fetched"] + skipped
             if total >= MIN_RECORDS_FOR_SKIP_CHECK and skipped / total > cfg.max_skip_ratio:
                 raise RuntimeError(
                     f"Atlanan kayıt oranı çok yüksek: {skipped}/{total} "
                     f"(eşik %{cfg.max_skip_ratio * 100:.0f}). Kaynağın biçimi değişmiş olabilir; "
-                    f"run istatistiklerindeki error_samples'a bakın."
+                    f"run istatistiklerindeki error_samples'a bakın. Sorun giderildikten sonra taramayı "
+                    f"baştan almak için bu ülkenin checkpoint'leri silinmeli "
+                    f"(DELETE FROM checkpoints WHERE country = '{code}')."
                 )
 
             # --- 4. kaynakta görünmeyen kayıtlar + başarıya bağlı checkpoint'ler (tek işlemde) ---
-            if snapshot_since is not None or final_marks:
+            if snapshot_since is not None or final_marks or track_totals:
                 with session_factory() as s:
                     if snapshot_since is not None:
                         _mark_missing(s, code, snapshot_since, cfg, stats)
                     for mark in final_marks:
                         _save_checkpoint(s, code, mark)
+                    if track_totals:
+                        _save_checkpoint(s, code, CheckpointMark(TOTALS_TASK, None))
                     s.commit()
         finally:
             if own_http:

@@ -184,7 +184,10 @@ class GeorgiaFetcher(CountryFetcher):
 
     def iter_by_ids(self, ctx: FetchContext, ids: Iterable[str]) -> Iterator[Item]:
         for wanted in dict.fromkeys(i.strip() for i in ids if i.strip()):
-            text = ctx.http.get(EXPORT_URL, params={"lang": LANG, "identificationNumber": wanted}).text
+            # Tam taramadaki gibi utf-8-sig: yanıt BOM ile başlarsa ilk sütunun adı bozulmasın
+            # (yoksa "Legal_Code" bulunamaz ve her kod "bulunamadı" sayılır).
+            resp = ctx.http.get(EXPORT_URL, params={"lang": LANG, "identificationNumber": wanted})
+            text = resp.content.decode("utf-8-sig")
             rows = [r for r in csv.DictReader(io.StringIO(text)) if (r.get("Legal_Code") or "").strip() == wanted]
             if not rows:
                 ctx.stats["ids_not_found"] += 1

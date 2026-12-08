@@ -143,6 +143,11 @@ a:not(.btn) { color: inherit; }
 /* ---- tablolar ---- */
 .table-container { overflow-x: auto; }
 .table td, .table th { vertical-align: middle; }
+/* Basecoat hücreleri tek satırda tutuyor (nowrap); uzun adlar yan sütunların üstüne taşıyordu.
+   Metin hücreleri satır kaydırsın; numara, sayı ve tarih hücreleri tek satırda kalsın. */
+.table td { white-space: normal; overflow-wrap: break-word; }
+.table td.mono, .table td.n, .table td.nowrap { white-space: nowrap; }
+.table .co-name { min-width: 14rem; max-width: 28rem; }
 .table tbody tr:hover { background: color-mix(in oklab, var(--muted) 50%, transparent); }
 .cell-title { font-weight: 500; text-decoration: none; }
 .cell-title:hover { text-decoration: underline; text-underline-offset: 3px; }

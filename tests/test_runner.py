@@ -230,3 +230,45 @@ def test_failed_run_does_not_mark_missing(session_factory):
     run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=SnapshotFetcher(regs), http=_http())
     r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=FailAfterSnapshot(regs[:8]), http=_http())
     assert r.status == "failed" and _missing(session_factory) == []
+
+
+# ---------------- Yarım kalan taramada atlanan kayıt oranı ----------------
+class ResumableBroken(CountryFetcher):
+    """Her kaydın %20'si bozuk; 10 kayıtta bir checkpoint bırakır, sonda SnapshotComplete üretir.
+    Kaldığı yerden devam eder (AM ve GE gibi)."""
+
+    code = "RS"
+    source_name = "test"
+
+    def iter_full(self, ctx):
+        start = (ctx.get_checkpoint("scan") or {}).get("next", 0)
+        for i in range(start, 100):
+            row = {"mb": "" if i % 5 == 0 else str(i)}
+            rec = ctx.safe_record(
+                lambda: CompanyRecord(country="RS", registration_number=row["mb"], source_name="test"),
+                source_id=str(i),
+            )
+            if rec:
+                yield rec
+            if (i + 1) % 10 == 0:
+                yield CheckpointMark("scan", {"next": i + 1})
+        yield SnapshotComplete(ctx.run_started_at)
+        yield CheckpointMark("scan", None, final=True)
+
+
+def test_skip_ratio_counts_the_whole_resumed_scan(session_factory):
+    first = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=ResumableBroken(), http=_http())
+    assert first.status == "failed" and "biçimi değişmiş" in first.error
+
+    # İkinci deneme yalnız son adımı yapar (kayıt üretmez); oran önceki çalıştırmanın sayılarıyla hesaplanır
+    second = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=ResumableBroken(), http=_http())
+    assert second.status == "failed" and "20/100" in second.error
+    with session_factory() as s:
+        assert s.get(Checkpoint, ("RS", "scan")) is not None  # tarama "bitti" sayılmadı
+
+
+def test_skip_totals_are_cleared_after_success(session_factory):
+    r = run_country("RS", "full", SETTINGS, APP_CFG, session_factory, fetcher=PagedFetcher(), http=_http())
+    assert r.status == "success"
+    with session_factory() as s:
+        assert s.scalar(select(func.count()).select_from(Checkpoint)) == 0
