@@ -15,6 +15,7 @@ from corpreg.db.session import make_engine, make_session_factory, upgrade_schema
 from corpreg.logging_setup import setup_logging
 from corpreg.runner import run_country, run_many
 from corpreg.status import collect_status, format_status
+from corpreg import export as exporting
 from corpreg import validate as validation
 
 app = typer.Typer(help="Balkanlar ve Kafkasya ticaret sicili toplayıcısı", no_args_is_help=True)
@@ -137,6 +138,27 @@ def validate(
     validation.write_report(out, validation.format_markdown(reports, empty))
     typer.echo(f"Ayrıntılı rapor: {out}")
     raise typer.Exit(1 if validation.has_errors(reports) else 0)
+
+
+@app.command()
+def export(
+    country: CountryChoice = typer.Option(CountryChoice.ALL, "--country", "-c", help="Ülke kodu ya da ALL"),
+    limit: int = typer.Option(100, "--limit", "-n", min=0, help="Ülke başına kayıt sayısı; 0: tümü"),
+    out_dir: Path = typer.Option(Path("samples"), "--out-dir", "-o", help="Dosyaların yazılacağı klasör"),
+) -> None:
+    """Kayıtları JSONL (ilişkili kayıtlar iç içe) ve CSV (şirket alanları) olarak dışa aktarır.
+
+    Kaynaklara istek atmaz, veritabanına yazmaz. Varsayılan: her ülkeden sabit karışık 100 kayıtlık örnek.
+    """
+    codes = list(COUNTRY_CODES) if country.value == "ALL" else [country.value]
+    with _session_factory()() as s:
+        for code in codes:
+            result = exporting.export_country(s, code, out_dir, limit)
+            if result is None:
+                typer.echo(f"[{code}] veri yok")
+                continue
+            typer.echo(f"[{code}] {result.companies} kayıt ({result.with_history} kayıtta değişiklik geçmişi) → "
+                       f"{result.jsonl_path}, {result.csv_path}")
 
 
 @app.command("refresh-ids")
