@@ -80,3 +80,18 @@ def test_armenian_rules_and_case():
     assert to_latin("Երեւան", "hy") == "Yerevan"  # և'nin "եւ" yazımı
     assert to_latin('"ՅՈՒՔՈՄ" ՍՊԸ', "hy") == '"YUKOM" SPY'
     assert to_latin("Ucom 2026", "hy") == "Ucom 2026"  # Latin kısımlara dokunulmaz
+
+
+@pytest.mark.parametrize(
+    "text, lang, expected",
+    [
+        ("შპს GDG & СOMPANY", "ka", "Shps GDG & COMPANY"),  # Latin kelimede Kiril "С": görünüşü aynı Latin harf
+        ("შპს Pi El Si PLС", "ka", "Shps Pi El Si PLC"),
+        ("ООО Рога", "ka", "OOO Roga"),                     # tamamen Kiril kelime: Rusça okunuş
+        ("ჩღჩ Μცზ", "ka", "Chghch Mtsz"),                    # Yunan harfi
+        ("«ԱԼՖԱ» СОMPANY", "hy", "«ALFA» COMPANY"),
+        ("Ωμέγα", "ka", "Omega"),                            # vurgulu Yunan harfi
+    ],
+)
+def test_stray_cyrillic_and_greek_letters(text, lang, expected):
+    assert to_latin(text, lang) == expected

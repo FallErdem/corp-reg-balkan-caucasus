@@ -16,11 +16,17 @@ karşılaştırmada (2026-12-08) şehir, soyadı ve şirketlerin bilinen Latin y
 ISO 9985 yalnız 23'ünü. Ermenistan'ın 2011 ulusal taslak sistemi de kesmeler atılınca ը dışında aynıdır.
 Kurallar: ե kelime başında ve ünlüden sonra "ye"; ո kelime başında "vo" (ով hariç); ու "u";
 և (ve "եւ") kelime başında/tek başına ve ünlüden sonra "yev", diğer yerlerde "ev".
+
+Gürcüce ve Ermenice adlara karışmış Kiril ve Yunan harfleri de çevrilir (doğrulama özeti 2026-12-08: Gürcistan'da 11
+kayıt). Latin harfli bir kelimenin içindeki Kiril harf, görünüşü aynı Latin harfe çevrilir (kaynakta "СOMPANY"
+yazılmış, Latin "C" yerine Kiril "С"; Rusça okunuşla "SOMPANY" olurdu). Tamamen Kiril kelimeler Rusça okunuşla
+çevrilir ("ООО" -> "OOO"). Yunan harfleri ELOT 743'ün temel eşlemesiyle çevrilir.
 """
 
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import cyrtranslit
 
@@ -34,6 +40,38 @@ _KA = {
     "ძ": "dz", "წ": "ts", "ჭ": "ch", "ხ": "kh", "ჯ": "j", "ჰ": "h",
 }
 _MTAVRULI_OFFSET = ord("Ა") - ord("ა")  # U+1C90 - U+10D0
+
+# Gürcüce/Ermenice metne karışmış harfler için
+_CYRILLIC = re.compile(r"[\u0400-\u04FF]")
+_LATIN = re.compile(r"[A-Za-z]")
+_GREEK = re.compile(r"[\u0370-\u03FF\u1F00-\u1FFF]")
+# Latin harfle aynı görünen Kiril harfler (Latin kelimenin içinde kullanılır)
+_CYRILLIC_LOOKALIKE = str.maketrans("АВЕКМНОРСТУХаеорсухІіЈјЅѕ", "ABEKMHOPCTYXaeopcyxIiJjSs")
+_GREEK_BASE = {
+    "α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i", "θ": "th", "ι": "i", "κ": "k",
+    "λ": "l", "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p", "ρ": "r", "σ": "s", "ς": "s", "τ": "t",
+    "υ": "y", "φ": "f", "χ": "ch", "ψ": "ps", "ω": "o",
+}
+
+
+def _greek_char(ch: str) -> str:
+    base = unicodedata.normalize("NFD", ch)[0].lower()  # vurgu işaretleri atılır (ά -> α)
+    out = _GREEK_BASE.get(base, "")
+    return out.upper() if ch.isupper() else out
+
+
+def _stray_to_latin(text: str) -> str:
+    """Gürcüce/Ermenice çeviriden sonra kalan Kiril ve Yunan harflerini Latin'e çevirir."""
+    if not (_CYRILLIC.search(text) or _GREEK.search(text)):
+        return text
+
+    def word(m: re.Match) -> str:
+        w = m.group(0)
+        if _CYRILLIC.search(w):
+            w = w.translate(_CYRILLIC_LOOKALIKE) if _LATIN.search(w) else cyrtranslit.to_latin(w, "ru")
+        return _GREEK.sub(lambda g: _greek_char(g.group(0)), w)
+
+    return _WORD.sub(word, text)
 
 
 def _ka_word(word: str) -> str:
@@ -108,9 +146,9 @@ def to_latin(text: str | None, lang: str) -> str | None:
         raise ValueError(f"desteklenmeyen dil: {lang!r} (desteklenenler: {sorted(SUPPORTED)})")
 
     if lang == "ka":
-        return _WORD.sub(lambda m: _ka_word(m.group(0)), text)
+        return _stray_to_latin(_WORD.sub(lambda m: _ka_word(m.group(0)), text))
     if lang == "hy":
-        return _WORD.sub(lambda m: _hy_word(m.group(0)), text)
+        return _stray_to_latin(_WORD.sub(lambda m: _hy_word(m.group(0)), text))
 
     def convert(match: re.Match) -> str:
         word = match.group(0)

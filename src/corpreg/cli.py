@@ -15,6 +15,7 @@ from corpreg.db.session import make_engine, make_session_factory, upgrade_schema
 from corpreg.logging_setup import setup_logging
 from corpreg.runner import run_country, run_many
 from corpreg.status import collect_status, format_status
+from corpreg import validate as validation
 
 app = typer.Typer(help="Balkanlar ve Kafkasya ticaret sicili toplayıcısı", no_args_is_help=True)
 
@@ -117,6 +118,25 @@ def run(
     _stop_cleanly_on_sigterm()
     results = run_many(codes, mode.value, settings, app_cfg, _session_factory())
     raise typer.Exit(_print_results(results))
+
+
+@app.command()
+def validate(
+    country: CountryChoice = typer.Option(CountryChoice.ALL, "--country", "-c", help="Ülke kodu ya da ALL"),
+    out: Path = typer.Option(Path("samples/validation_summary.md"), "--out", "-o", help="Raporun yazılacağı dosya"),
+) -> None:
+    """Toplanan verinin kalite kontrolü: boş/bozuk alanlar, kodlama, mükerrer, tarih/sayı biçimleri.
+
+    Kaynaklara istek atmaz, veritabanına yazmaz. HATA varsa 1 koduyla çıkar.
+    """
+    codes = list(COUNTRY_CODES) if country.value == "ALL" else [country.value]
+    with _session_factory()() as s:
+        reports = validation.validate(s, codes)
+    empty = [c for c in codes if c not in {r.country for r in reports}]
+    typer.echo(validation.format_summary(reports, empty))
+    validation.write_report(out, validation.format_markdown(reports, empty))
+    typer.echo(f"Ayrıntılı rapor: {out}")
+    raise typer.Exit(1 if validation.has_errors(reports) else 0)
 
 
 @app.command("refresh-ids")
