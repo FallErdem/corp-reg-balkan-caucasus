@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Doğrulama özeti · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Doğrulama özeti</span></li>{% endblock %}
+{% block content %}
+{% if html %}
+  <div class="card"><section class="report">{{ html | safe }}</section></div>
+  <p class="hint">Dosya: <span class="mono">{{ path }}</span> · güncellemek için <span class="mono">corpreg validate</span></p>
+{% else %}
+  <div class="page-head"><div><h1>Doğrulama özeti</h1></div></div>
+  <div class="card"><section>{{ m.empty('shield-check', 'Rapor henüz yok', 'Oluşturmak için: <span class="mono">corpreg validate</span> (beklenen dosya: <span class="mono">' ~ (path | string | e) ~ '</span>)') }}</section></div>
+{% endif %}
+{% endblock %}

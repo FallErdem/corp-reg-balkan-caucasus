@@ -1,0 +1,47 @@
+{# Sayfalarda tekrar eden küçük parçalar. #}
+
+{# Üstte Latin harfli hali (varsa Türkçe anlamıyla), altta küçük harfle kaynaktaki yazım. #}
+{% macro dual(value, country, with_meaning=false) -%}
+  {%- set lat = latin(value, country) -%}
+  {%- set mean = meaning(value, country) if with_meaning else none -%}
+  <span class="dual">
+    <span>{{ lat or value or '–' }}{% if mean %} <span class="meaning">· {{ mean }}</span>{% endif %}</span>
+    {%- if lat %}<span class="orig">{{ value }}</span>{% endif %}
+  </span>
+{%- endmacro %}
+
+{% macro status(value) -%}
+  <span class="status status-{{ value or 'unknown' }}">{{ STATUS_LABELS.get(value, value or 'Bilinmiyor') }}</span>
+{%- endmacro %}
+
+{% macro run_status(value) -%}
+  <span class="status run-{{ value }}">{{ RUN_LABELS.get(value, value) }}</span>
+{%- endmacro %}
+
+{% macro country(code, short=false) -%}
+  <span class="country"><span class="flag">{{ COUNTRY_FLAGS.get(code, '') }}</span>{{ code if short else COUNTRY_NAMES.get(code, code) }}</span>
+{%- endmacro %}
+
+{% macro company_name(c) -%}
+  <span class="dual">
+    <a class="cell-title" href="/sirket/{{ c.record_id }}">{{ c.legal_name_latin or c.legal_name or '–' }}</a>
+    {%- if c.legal_name_latin and c.legal_name and c.legal_name_latin != c.legal_name %}<span class="orig">{{ c.legal_name }}</span>{% endif %}
+  </span>
+{%- endmacro %}
+
+{% macro country_select(selected, name='country') -%}
+  <select class="select w-md" name="{{ name }}" aria-label="Ülke">
+    <option value="">Tüm ülkeler</option>
+    {% for code in COUNTRY_CODES %}<option value="{{ code }}" {{ 'selected' if code == selected }}>{{ COUNTRY_FLAGS[code] }} {{ COUNTRY_NAMES[code] }}</option>{% endfor %}
+  </select>
+{%- endmacro %}
+
+{% macro empty(icon_name, title, text) -%}
+  <div class="empty">
+    <header>
+      <figure>{{ icon(icon_name, size=20) }}</figure>
+      <h3>{{ title }}</h3>
+      <p>{{ text | safe }}</p>
+    </header>
+  </div>
+{%- endmacro %}

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block crumbs %}<li><span aria-current="page">Genel bakış</span></li>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Genel bakış</h1>
+    <p>Beş ülkenin resmi ticaret sicillerinden toplanan şirket kayıtları, yöneticiler/ortaklar ve değişiklik geçmişi.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn" data-variant="outline" href="/dogrulama">{{ icon('shield-check') }} Doğrulama özeti</a>
+    <a class="btn" href="/arama">{{ icon('search') }} Şirket ara</a>
+  </div>
+</div>
+
+<div class="grid cols-4" style="margin-bottom: 16px">
+  {% for label, value, ic, note in [
+      ('Şirket kaydı', totals.companies | num, 'building-2', totals.countries ~ ' ülkede veri var'),
+      ('Yönetici / ortak kaydı', totals.officers | num, 'users', 'kişi ve tüzel kişi'),
+      ('Değişiklik kaydı', totals.history | num, 'history', 'company_history'),
+      ('Kaynak', totals.countries ~ ' / ' ~ (COUNTRY_CODES | length), 'database', 'modülü hazır ve verisi olan ülke')] %}
+  <div class="card"><section class="stat">
+    <div class="k">{{ label }} {{ icon(ic) }}</div>
+    <div class="v">{{ value }}</div>
+    <div class="d">{{ note }}</div>
+  </section></div>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>Ülkeler</h2><p>Modül durumu, kayıt sayıları ve son taramalar</p></header>
+  <section>
+    <div class="table-container">
+    <table class="table">
+      <thead><tr><th>Ülke</th><th>Modül</th><th class="n">Kayıt</th><th style="width: 28%">Durum dağılımı</th><th class="n">Kaynakta görünmeyen</th><th>Son çalıştırma</th><th>Son başarılı tarama</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{% if r.total %}<a class="cell-title" href="/arama?country={{ r.country }}">{{ m.country(r.country) }}</a>{% else %}<span class="muted">{{ m.country(r.country) }}</span>{% endif %}</td>
+          <td><span class="badge" data-variant="{{ 'secondary' if r.module == 'hazır' else ('destructive' if r.module == 'HATA' else 'outline') }}">{{ r.module }}</span></td>
+          <td class="n">{{ r.total | num if r.total else '–' }}</td>
+          <td>
+            {% set st = stats.statuses.get(r.country, []) %}
+            {% if r.total %}
+              <div class="dist" role="img" aria-label="Durum dağılımı">
+                {% for status, n in st %}<span class="st-{{ status }}" style="width: {{ (n / r.total * 100) | round(3) }}%" data-tooltip="{{ STATUS_LABELS.get(status, status) }}: {{ n | num }}"></span>{% endfor %}
+              </div>
+            {% else %}<span class="muted small">veri yok</span>{% endif %}
+          </td>
+          <td class="n">{{ r.missing | num if r.total else '' }}</td>
+          <td>{% if r.last_run %}<div class="dual"><span>{{ m.run_status(r.last_run.status) }}</span><span class="orig">{{ r.last_run.started_at | when }} · {{ MODE_LABELS.get(r.last_run.mode, r.last_run.mode) }}</span></div>{% else %}<span class="muted">–</span>{% endif %}</td>
+          <td class="nowrap">{{ r.last_success_at | when }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <div class="legend">
+      {% for key, label in STATUS_LABELS.items() %}<span><i class="dot st-{{ key }}"></i> {{ label }}</span>{% endfor %}
+    </div>
+  </section>
+</div>
+
+{% set with_data = rows | selectattr('total') | list %}
+{% if with_data %}
+<div class="card">
+  <header><h2>Ülke ayrıntıları</h2><p>Kuruluş yılları, en sık hukuki türler ve şehirler. İstatistikler 5 dakikada bir yenilenir.</p></header>
+  <section>
+    <div class="tabs" id="ulke-sekmeleri">
+      <nav role="tablist" aria-orientation="horizontal">
+        {% for r in with_data %}
+        <button type="button" role="tab" id="ulke-tab-{{ r.country }}" aria-controls="ulke-panel-{{ r.country }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ '0' if loop.first else '-1' }}">{{ COUNTRY_FLAGS[r.country] }} {{ COUNTRY_NAMES[r.country] }}</button>
+        {% endfor %}
+      </nav>
+      {% for r in with_data %}
+      {% set code = r.country %}
+      <div role="tabpanel" id="ulke-panel-{{ code }}" aria-labelledby="ulke-tab-{{ code }}" tabindex="0" {% if not loop.first %}hidden{% endif %}>
+        <div class="grid cols-main" style="margin-top: 16px">
+          <div>
+            <div class="section-title">Kuruluş yıllarına göre şirket sayısı</div>
+            {% set yb = years[code] %}
+            {% if yb.bars %}
+              <div class="bars">
+                {% for label, n, h in yb.bars %}<div class="bar" style="height: {{ [h * 100, 1.5] | max | round(1) }}%" data-tooltip="{{ label }}: {{ n | num }}"></div>{% endfor %}
+              </div>
+              <div class="bars-axis"><span>{{ yb.bars[0][0] }}</span><span>en yüksek: {{ yb.peak | num }}</span><span>{{ yb.bars[-1][0] }}</span></div>
+            {% else %}<p class="muted">Kuruluş tarihi yok.</p>{% endif %}
+            <div class="grid cols-2" style="margin-top: 20px">
+              <div class="mini-stats" style="grid-column: 1 / -1">
+                <div><b>{{ r.total | num }}</b><span>şirket</span></div>
+                <div><b>{{ stats.officers.get(code, 0) | num }}</b><span>yönetici / ortak</span></div>
+                <div><b>{{ stats.history.get(code, 0) | num }}</b><span>değişiklik</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="grid cols-2">
+            {% for key, title, param in [('forms', 'Hukuki türler', 'legal_form'), ('cities', 'Şehirler', 'city')] %}
+            {% set items = stats[key].get(code, []) %}
+            <div>
+              <div class="section-title">{{ title }}</div>
+              <ul class="rank">
+                {% for value, n in items[:6] %}
+                {% set lat = latin(value, code) %}
+                {% set mean = meaning(value, code) if key == 'forms' else none %}
+                <li>
+                  <a class="main" href="/arama?country={{ code }}&{{ param }}={{ value | urlencode }}" title="{{ value }}">{{ lat or value }}</a>
+                  <span class="count">{{ n | num }}</span>
+                  {% if mean or lat %}<span class="sub">{% if mean %}{{ mean }}{% if lat %} · {% endif %}{% endif %}{% if lat %}{{ value }}{% endif %}</span>{% endif %}
+                  <span class="meter"><span style="width: {{ (n / items[0][1] * 100) | round(1) }}%"></span></span>
+                </li>
+                {% endfor %}
+              </ul>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

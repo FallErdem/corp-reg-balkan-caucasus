@@ -1,0 +1,113 @@
+{%- set nav = [
+  ('Veri', [('overview', '/', 'layout-dashboard', 'Genel bakış'), ('search', '/arama', 'building-2', 'Şirketler'),
+            ('people', '/kisiler', 'users', 'Kişiler')]),
+  ('İzleme', [('changes', '/degisiklikler', 'history', 'Son değişiklikler'), ('runs', '/taramalar', 'activity', 'Taramalar'),
+              ('report', '/dogrulama', 'shield-check', 'Doğrulama özeti')]),
+  ('Geliştirici', [('api', '/api/docs', 'braces', 'API belgeleri')]),
+] -%}
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Ticaret Sicili Toplayıcısı{% endblock %}</title>
+  <script>
+    // Tema ve menü durumu tarayıcıda hatırlanır; sayfa çizilmeden uygulanır ki ekran yanıp sönmesin.
+    try {
+      if (localStorage.getItem("themeMode") === "light") document.documentElement.classList.remove("dark");
+    } catch (e) {}
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27 fill=%27none%27 stroke=%27%23737373%27 stroke-width=%272%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27%3E%3Cpath d=%27M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4z%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', path='vendor/basecoat.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+  <script src="{{ url_for('static', path='vendor/basecoat.min.js') }}" defer></script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="app-sidebar" aria-label="Ana menü">
+    <div class="sb-head">
+      <a href="/" class="sb-logo" aria-label="Genel bakış">{{ icon('landmark', size=17) }}</a>
+      <div class="sb-title"><strong>Ticaret Sicili</strong><span>Balkanlar · Kafkasya</span></div>
+    </div>
+    <nav class="sb-nav">
+      {% for group, items in nav %}
+      <div class="sb-group" role="group" aria-label="{{ group }}">
+        <h3>{{ group }}</h3>
+        <ul>
+          {% for key, href, ic, label in items %}
+          <li><a class="sb-item" href="{{ href }}" {% if active == key %}aria-current="page"{% endif %} data-tooltip="{{ label }}" data-side="right">{{ icon(ic) }}<span>{{ label }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endfor %}
+      <div class="sb-group" role="group" aria-label="Ülkeler">
+        <h3>Ülkeler</h3>
+        <ul>
+          {% for code in COUNTRY_CODES %}
+          <li><a class="sb-item" href="/arama?country={{ code }}" data-tooltip="{{ COUNTRY_NAMES[code] }}" data-side="right"><span class="ic flag">{{ COUNTRY_FLAGS[code] }}</span><span>{{ COUNTRY_NAMES[code] }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </nav>
+    <div class="sb-foot">
+      <button type="button" class="sb-item" onclick="toggleTheme()" data-tooltip="Açık / karanlık tema" data-side="right">
+        <span class="ic theme-dark-only">{{ icon('sun') }}</span><span class="ic theme-light-only">{{ icon('moon') }}</span><span>Tema</span>
+      </button>
+    </div>
+  </aside>
+  <div class="sb-backdrop" onclick="toggleSidebar()"></div>
+
+  <div class="app-main">
+    <header class="app-header">
+      <button type="button" class="btn" data-variant="ghost" data-size="icon-sm" onclick="toggleSidebar()" aria-label="Menüyü aç / kapat" data-tooltip="Menü (Ctrl+B)" data-side="bottom" data-align="start">{{ icon('panel-left') }}</button>
+      <span class="sep"></span>
+      <nav class="breadcrumb" aria-label="Sayfa yolu">
+        <ol>
+          {% block crumbs %}<li><span aria-current="page">{{ page_title | default('Genel bakış') }}</span></li>{% endblock %}
+        </ol>
+      </nav>
+      <span class="spacer"></span>
+      <form action="/arama" method="get" class="quick search-input">
+        {{ icon('search') }}
+        <input class="input" type="search" name="q" placeholder="Şirket, kayıt no, vergi no…" aria-label="Hızlı arama">
+      </form>
+    </header>
+    <main class="app-content">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+<style>
+  html.dark .theme-light-only, html:not(.dark) .theme-dark-only { display: none !important; }
+</style>
+<script>
+  (function () {
+    var app = document.getElementById("app");
+    try { if (localStorage.getItem("sidebarCollapsed") === "true") app.dataset.collapsed = "true"; } catch (e) {}
+    window.toggleSidebar = function () {
+      if (window.matchMedia("(max-width: 860px)").matches) {
+        app.dataset.mobileOpen = app.dataset.mobileOpen === "true" ? "false" : "true";
+        return;
+      }
+      app.dataset.collapsed = app.dataset.collapsed === "true" ? "false" : "true";
+      try { localStorage.setItem("sidebarCollapsed", app.dataset.collapsed); } catch (e) {}
+    };
+    window.toggleTheme = function () {
+      var dark = document.documentElement.classList.toggle("dark");
+      try { localStorage.setItem("themeMode", dark ? "dark" : "light"); } catch (e) {}
+    };
+    window.copyText = function (btn, text) {
+      if (!navigator.clipboard) return;
+      navigator.clipboard.writeText(text).then(function () {
+        var old = btn.getAttribute("data-tooltip");
+        btn.setAttribute("data-tooltip", "Kopyalandı");
+        setTimeout(function () { btn.setAttribute("data-tooltip", old); }, 1200);
+      }, function () {});
+    };
+    document.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); window.toggleSidebar(); }
+    });
+  })();
+</script>
+</body>
+</html>

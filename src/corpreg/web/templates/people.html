@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Kişiler · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Kişiler</span></li>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Kişiler</h1>
+    <p>Yönetici ya da ortak adına göre arayın; kişinin yer aldığı tüm şirketler bir arada görünür.</p>
+  </div>
+</div>
+
+<form class="card" action="/kisiler" method="get" style="margin-bottom: 16px">
+  <section>
+    <div class="filters">
+      <div class="search-input grow">
+        {{ icon('search') }}
+        <input class="input" type="search" name="q" value="{{ q }}" placeholder="Ad (yerel ya da Latin harfle)" aria-label="Kişi adı" autofocus>
+      </div>
+      {{ m.country_select(country) }}
+      <button class="btn" type="submit">Ara</button>
+    </div>
+    <p class="hint">Aynı ülkede aynı adı (kaynakta kişi kimliği varsa aynı kimliği) taşıyan kayıtlar tek kişi altında toplanır; yalnız ad eşleşmesi aynı adlı farklı kişileri birleştirebilir.</p>
+  </section>
+</form>
+
+{% if message %}<div class="alert" style="margin-bottom: 16px"><strong>{{ icon('circle-alert') }} {{ message }}</strong></div>{% endif %}
+
+{% if q and not people and not message %}
+  <div class="card"><section>{{ m.empty('user', 'Kişi bulunamadı', 'Bu adla kayıtlı yönetici ya da ortak yok. Latin harfle ya da yerel yazımla deneyin.') }}</section></div>
+{% elif not q %}
+  <div class="card"><section>{{ m.empty('users', 'Bir ad yazın', 'Örneğin bir soyadı: <span class="mono">beridze</span>, <span class="mono">petrović</span>.') }}</section></div>
+{% endif %}
+
+<div class="grid cols-2">
+{% for p in people %}
+  {% set n = p.companies | map(attribute='company.record_id') | unique | list | length %}
+  <div class="card">
+    <header>
+      <h2>{{ p.name_latin or p.name }}</h2>
+      <p>{% if p.name_latin and p.name_latin != p.name %}{{ p.name }} · {% endif %}{{ COUNTRY_FLAGS[p.country] }} {{ COUNTRY_NAMES[p.country] }}{% if p.is_legal_entity %} · tüzel kişi{% endif %}</p>
+      <div class="card-action"><span class="badge" data-variant="secondary">{{ n }} şirket</span></div>
+    </header>
+    <section>
+      <table class="table"><tbody>
+        {% for x in p.companies %}
+        <tr>
+          <td>{{ m.company_name(x.company) }}</td>
+          <td class="small">{{ m.dual(x.role, p.country) if x.role else '' }}{% if x.share is not none %}<div class="muted">pay %{{ x.share | float | round(2) }}</div>{% endif %}</td>
+          <td>{{ m.status(x.company.status) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody></table>
+    </section>
+  </div>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ c.legal_name_latin or c.legal_name or c.record_id }} · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}
+  <li><a href="/arama">Şirketler</a></li>
+  <li aria-hidden="true">{{ icon('chevron-right', size=14) }}</li>
+  <li><a href="/arama?country={{ c.country }}">{{ COUNTRY_NAMES[c.country] }}</a></li>
+  <li aria-hidden="true">{{ icon('chevron-right', size=14) }}</li>
+  <li><span aria-current="page">{{ c.registration_number }}</span></li>
+{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div class="co-title">
+    <div class="co-avatar">{{ (c.legal_name_latin or c.legal_name or '?')[:1] | upper }}</div>
+    <div>
+      <h1>{{ c.legal_name_latin or c.legal_name or '–' }}</h1>
+      {% if c.legal_name_latin and c.legal_name and c.legal_name_latin != c.legal_name %}<p>{{ c.legal_name }}</p>{% endif %}
+      <div class="badges">
+        <span class="badge" data-variant="outline">{{ m.status(c.status) }}</span>
+        <span class="badge" data-variant="outline">{{ m.country(c.country) }}</span>
+        {% if c.legal_form %}<span class="badge" data-variant="secondary">{{ meaning(c.legal_form, c.country) or latin(c.legal_form, c.country) or c.legal_form }}</span>{% endif %}
+        {% if c.missing_since %}<span class="badge" data-variant="destructive">kaynakta {{ c.missing_since | when }} tarihinden beri görünmüyor</span>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="page-actions">
+    {% if c.source_url %}<a class="btn" data-variant="outline" href="{{ c.source_url }}" target="_blank" rel="noopener">{{ icon('external-link', size=14) }} Kaynaktaki sayfa</a>{% endif %}
+    <a class="btn" data-variant="outline" href="/api/companies/{{ c.record_id }}">{{ icon('braces', size=14) }} JSON</a>
+  </div>
+</div>
+
+<div class="grid cols-main" style="margin-bottom: 16px">
+  <div class="card">
+    <header><h2>Bilgiler</h2><p>Kaynaktan alınan alanlar</p></header>
+    <section>
+      <dl class="kv">
+        {% for name in ['registration_number', 'tax_id', 'legal_form', 'status_detail', 'incorporation_date',
+                        'activity_code', 'activity_description', 'address_full', 'city', 'source_name'] %}
+          {% set value = c[name] %}
+          <dt>{{ FIELD_LABELS[name] }}</dt>
+          <dd>
+            {% if value in [None, ''] %}<span class="muted">–</span>
+            {% elif name == 'incorporation_date' %}{{ value | when }}
+            {% elif name in ['registration_number', 'tax_id'] %}<span class="mono">{{ value }}</span>
+              <button type="button" class="btn" data-variant="ghost" data-size="icon-xs" data-copy="{{ value }}" onclick="copyText(this, this.dataset.copy)" data-tooltip="Kopyala" aria-label="Kopyala">{{ icon('copy', size=13) }}</button>
+            {% elif name == 'activity_code' %}<span class="mono">{{ value }}</span>{% if c.activity_scheme %}<span class="muted">({{ c.activity_scheme }})</span>{% endif %}
+            {% elif name in ['legal_form', 'status_detail', 'activity_description', 'address_full', 'city'] %}{{ m.dual(value, c.country, with_meaning=(name == 'legal_form')) }}
+            {% else %}{{ value }}{% endif %}
+          </dd>
+        {% endfor %}
+      </dl>
+    </section>
+  </div>
+  <div class="stack-v">
+    <div class="card">
+      <header><h2>Özet</h2></header>
+      <section>
+        <div class="mini-stats">
+          <div><b>{{ officers | length }}</b><span>yönetici / ortak</span></div>
+          <div><b>{{ history | length }}</b><span>değişiklik</span></div>
+          <div><b>{{ c.financials | length }}</b><span>finansal yıl</span></div>
+        </div>
+      </section>
+    </div>
+    <div class="card">
+      <header><h2>Kayıt</h2><p>Bu sistemde ne zaman görüldü</p></header>
+      <section>
+        <dl class="kv">
+          <dt>İlk görülme</dt><dd>{{ c.first_seen_at | when }}</dd>
+          <dt>Son görülme</dt><dd>{{ c.last_seen_at | when }}</dd>
+          <dt>Son değişiklik</dt><dd>{{ c.last_changed_at | when }}</dd>
+          <dt>Kayıt kimliği</dt><dd><span class="mono">{{ c.record_id }}</span></dd>
+        </dl>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>Yöneticiler / ortaklar</h2><p>{{ officers | length }} kayıt · aynı kişinin diğer şirketleri sağda</p></header>
+  <section>
+  {% if officers %}
+    <div class="table-container">
+    <table class="table">
+      <thead><tr><th>Ad</th><th>Görev</th><th class="n">Pay %</th><th>Başlangıç</th><th>Bitiş</th><th>Diğer şirketleri</th></tr></thead>
+      <tbody>
+      {% for o in officers %}
+        {% set rel = related.by_officer.get(o.name) %}
+        {% set t = related.officer_companies.get(o.name) %}
+        <tr>
+          <td>
+            <span class="dual"><span>{{ o.name_latin or o.name }}{% if o.is_legal_entity %} <span class="badge" data-variant="outline">tüzel kişi</span>{% endif %}</span>
+            {%- if o.name_latin and o.name_latin != o.name %}<span class="orig">{{ o.name }}</span>{% endif %}</span>
+            {% if t %}<div class="small" style="margin-top: 4px">{{ icon('link-2', size=12) }} Sicilde: <a class="link" href="/sirket/{{ t.record_id }}">{{ t.legal_name_latin or t.legal_name }}</a></div>{% endif %}
+          </td>
+          <td class="small">{{ m.dual(o.role, c.country) if o.role else '' }}</td>
+          <td class="n">{{ (o.share_percent | float | round(2)) if o.share_percent is not none else '' }}</td>
+          <td class="nowrap">{{ o.start_date | when if o.start_date else '' }}</td>
+          <td class="nowrap">{{ o.end_date | when if o.end_date else '' }}</td>
+          <td>{% if rel %}<a class="link" href="#bag-{{ loop.index }}">{{ rel.rows | length }}{{ '+' if rel.more }} şirket</a>{% else %}<span class="muted">–</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% else %}{{ m.empty('users', 'Kayıt yok', 'Kaynak bu şirket için yönetici ya da ortak bilgisi vermiyor.') }}{% endif %}
+  </section>
+</div>
+
+{% if related.by_officer or related.same_tax_id %}
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>Bağlantılı şirketler</h2><p>Aynı vergi numarası ya da aynı yönetici/ortak</p></header>
+  <section class="stack-v">
+    {% if related.same_tax_id %}
+    <div>
+      <div class="section-title">{{ icon('link-2') }} Aynı vergi numarası <span class="mono muted small">{{ c.tax_id }}</span></div>
+      <table class="table"><tbody>
+        {% for x in related.same_tax_id %}
+        <tr><td>{{ m.company_name(x) }}</td><td class="mono small">{{ x.registration_number }}</td><td>{{ m.status(x.status) }}</td></tr>
+        {% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+    {% for o in officers %}
+      {% set rel = related.by_officer.get(o.name) %}
+      {% if rel and loop.index == (officers | map(attribute='name') | list).index(o.name) + 1 %}
+      <div id="bag-{{ loop.index }}">
+        <div class="section-title">{{ icon('user') }} {{ o.name_latin or o.name }} <span class="muted small">{{ o.name if o.name_latin and o.name_latin != o.name }}</span></div>
+        <p class="hint" style="margin: -6px 0 8px">{% if rel.by_key %}Kaynaktaki kişi kimliği aynı.{% else %}Yalnız ad eşleşmesi: aynı adlı farklı kişiler de olabilir.{% endif %}{% if rel.more %} İlk {{ rel.rows | length }} şirket gösteriliyor.{% endif %}</p>
+        <table class="table"><tbody>
+          {% for x, role in rel.rows %}
+          <tr><td>{{ m.company_name(x) }}</td><td class="small">{{ m.dual(role, c.country) if role else '' }}</td><td>{{ m.status(x.status) }}</td><td class="mono small">{{ x.registration_number }}</td></tr>
+          {% endfor %}
+        </tbody></table>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </section>
+</div>
+{% endif %}
+
+{% if announcements %}
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>İlanlar</h2><p>{{ announcements | length }} kayıt</p></header>
+  <section>
+    <table class="table">
+      <thead><tr><th>Tarih</th><th>Tür</th><th>Başlık</th></tr></thead>
+      <tbody>
+      {% for a in announcements %}
+        <tr><td class="nowrap">{{ a.announcement_date | when }}</td><td>{{ a.type or '' }}</td>
+            <td>{% if a.url %}<a class="link" href="{{ a.url }}" target="_blank" rel="noopener">{{ a.title or a.url }}</a>{% else %}{{ a.title or '' }}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endif %}
+
+{% if c.financials %}
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>Finansallar</h2></header>
+  <section>
+    <div class="table-container">
+    <table class="table">
+      <thead><tr><th>Yıl</th><th class="n">Toplam varlık</th><th class="n">Özkaynak</th><th class="n">Gelir</th><th class="n">Net kâr</th><th class="n">Net zarar</th><th class="n">Çalışan</th><th>Birim</th></tr></thead>
+      <tbody>
+      {% for f in c.financials %}
+        <tr><td>{{ f.year }}</td>
+          {% for v in [f.total_assets, f.equity, f.revenue, f.net_profit, f.net_loss] %}<td class="n">{{ (v | int) | num if v is not none else '' }}</td>{% endfor %}
+          <td class="n">{{ f.employees | num if f.employees is not none else '' }}</td>
+          <td class="muted small">{{ f.currency or '' }}{% if f.unit_multiplier != 1 %} × {{ f.unit_multiplier | num }}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endif %}
+
+<div class="card" style="margin-bottom: 16px">
+  <header><h2>Değişiklik geçmişi</h2><p>Her değişiklikte önceki hal saklanır (company_history)</p></header>
+  <section>
+  {% if history %}
+    <ol class="timeline">
+      {% for h in history %}
+      <li>
+        <div class="tl-when">{{ h.valid_to | when }} <span class="muted small">önceki hal {{ h.valid_from | when }} tarihinden beri geçerliydi</span></div>
+        {% if h.changes %}
+        <table class="table">
+          <thead><tr><th style="width: 22%">Alan</th><th>Eski</th><th>Yeni</th></tr></thead>
+          <tbody>
+          {% for ch in h.changes %}
+            <tr><td>{{ FIELD_LABELS.get(ch.field, ch.field) }}</td>{% for v, cls in [(ch.old, 'old'), (ch.new, 'new')] %}<td class="{{ cls }}">{% if v in [None, ''] %}–{% elif ch.field == 'status' %}{{ STATUS_LABELS.get(v, v) }}{% elif v is string %}{{ m.dual(v, c.country) }}{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+        {% if h.other %}<p class="small" style="margin: 8px 0 0">Ayrıca değişen: {% for name in h.other %}<span class="chip">{{ FIELD_LABELS.get(name, name) }}</span>{% endfor %}</p>{% endif %}
+        <details style="margin-top: 8px"><summary>Önceki halin tamamı</summary><pre class="json">{{ h.snapshot | pretty_json }}</pre></details>
+      </li>
+      {% endfor %}
+    </ol>
+  {% else %}{{ m.empty('history', 'Değişiklik yok', 'Bu kayıt ilk görüldüğünden beri değişmedi.') }}{% endif %}
+  </section>
+</div>
+
+<div class="card">
+  <section>
+    <details><summary>{{ icon('scroll-text', size=14) }} Ham kayıt (kaynağın verdiği haliyle)</summary><pre class="json">{{ c.raw | pretty_json }}</pre></details>
+  </section>
+</div>
+{% endblock %}

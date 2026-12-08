@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Son değişiklikler · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Son değişiklikler</span></li>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Son değişiklikler</h1>
+    <p>Kaynakta bilgisi değişen şirketler, yeniden eskiye (en fazla 100). Önceki haller <span class="mono">company_history</span> tablosunda saklanır.</p>
+  </div>
+</div>
+
+<form class="card" action="/degisiklikler" method="get" style="margin-bottom: 16px">
+  <section>
+    <div class="filters">
+      {{ m.country_select(country) }}
+      <select class="select w-lg" name="alan" aria-label="Değişen alan">
+        <option value="">Tüm alanlar</option>
+        {% for name in fields %}<option value="{{ name }}" {{ 'selected' if name == field_name }}>{{ FIELD_LABELS.get(name, name) }}</option>{% endfor %}
+      </select>
+      <button class="btn" type="submit">{{ icon('list-filter', size=14) }} Filtrele</button>
+    </div>
+  </section>
+</form>
+
+{% if changes %}
+<div class="card" style="padding: 0">
+  <div class="table-container">
+  <table class="table">
+    <thead><tr><th>Tarih</th><th>Ülke</th><th>Şirket</th><th>Değişen alanlar</th><th>Güncel durum</th></tr></thead>
+    <tbody>
+    {% for x in changes %}
+      <tr>
+        <td class="nowrap">{{ x.history.valid_to | when }}</td>
+        <td>{{ m.country(x.company.country, short=true) }}</td>
+        <td>{{ m.company_name(x.company) }}</td>
+        <td>{% for name in x.history.changed_fields %}<span class="chip">{{ FIELD_LABELS.get(name, name) }}</span>{% endfor %}</td>
+        <td>{{ m.status(x.company.status) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% else %}
+  <div class="card"><section>{{ m.empty('history', 'Henüz değişiklik yok', 'Değişiklikler ikinci ve sonraki taramalarda oluşur.') }}</section></div>
+{% endif %}
+{% endblock %}

@@ -161,6 +161,23 @@ def export(
                        f"{result.jsonl_path}, {result.csv_path}")
 
 
+@app.command()
+def ui(
+    host: str = typer.Option("127.0.0.1", "--host", help="Dinlenecek adres (Docker'da 0.0.0.0)"),
+    port: int = typer.Option(8000, "--port", "-p", help="Port"),
+) -> None:
+    """Web arayüzünü başlatır: genel bakış, arama, şirket sayfası, doğrulama özeti, JSON API.
+
+    Yalnız veritabanından okur. Tarayıcıda http://localhost:8000 adresini açın.
+    """
+    import uvicorn
+
+    from corpreg.web.app import create_app
+
+    typer.echo(f"Arayüz: http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}  (durdurmak: Ctrl+C)")
+    uvicorn.run(create_app(_session_factory()), host=host, port=port, log_level="warning")
+
+
 @app.command("refresh-ids")
 def refresh_ids(
     country: SingleCountry = typer.Option(..., "--country", "-c"),

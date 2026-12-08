@@ -37,7 +37,14 @@ class Base(DeclarativeBase):
 
 class Company(Base):
     __tablename__ = "companies"
-    __table_args__ = (UniqueConstraint("country", "registration_number"),)
+    __table_args__ = (
+        UniqueConstraint("country", "registration_number"),
+        # Arayüzde ad "içinde geçen" metinle aranır (ILIKE '%metin%'); trigram index'i bunu hızlandırır (migration 0005)
+        Index("ix_companies_legal_name_trgm", "legal_name", postgresql_using="gin",
+              postgresql_ops={"legal_name": "gin_trgm_ops"}),
+        Index("ix_companies_legal_name_latin_trgm", "legal_name_latin", postgresql_using="gin",
+              postgresql_ops={"legal_name_latin": "gin_trgm_ops"}),
+    )
 
     # Tekil kimlik: "<ülke>:<kayıt_no>"  ör. "RS:07461429"
     record_id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -96,11 +103,17 @@ class CompanyHistory(Base):
     snapshot: Mapped[dict] = mapped_column(JSONB)  # eski halin tamamı (alanlar + raw + kişiler + ilanlar)
     changed_fields: Mapped[list] = mapped_column(JSONB, default=list)
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)  # son değişiklikler sayfası
 
 
 class Officer(Base):
     __tablename__ = "officers"
+    __table_args__ = (
+        # Arayüzde kişi adında arama (ILIKE '%metin%') ve bağlantılı şirketler için (migration 0005)
+        Index("ix_officers_name_trgm", "name", postgresql_using="gin", postgresql_ops={"name": "gin_trgm_ops"}),
+        Index("ix_officers_name_latin_trgm", "name_latin", postgresql_using="gin",
+              postgresql_ops={"name_latin": "gin_trgm_ops"}),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     record_id: Mapped[str] = mapped_column(
@@ -110,7 +123,7 @@ class Officer(Base):
     name_latin: Mapped[str | None] = mapped_column(Text)
     role: Mapped[str | None] = mapped_column(Text)
     is_legal_entity: Mapped[bool | None] = mapped_column(Boolean)
-    person_key: Mapped[str | None] = mapped_column(String(128))  # kaynağın kişi kimliği
+    person_key: Mapped[str | None] = mapped_column(String(128), index=True)  # kaynağın kişi kimliği
     share_percent: Mapped[float | None] = mapped_column(Numeric)  # ölçek sınırı yok: kaynaktaki değer aynen
     start_date: Mapped[date | None] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)

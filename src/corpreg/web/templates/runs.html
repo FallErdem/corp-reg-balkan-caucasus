@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Taramalar · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Taramalar</span></li>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Taramalar</h1>
+    <p>Her <span class="mono">corpreg run</span> çalıştırmasının özeti, yeniden eskiye (en fazla 200).</p>
+  </div>
+</div>
+
+<form class="card" action="/taramalar" method="get" style="margin-bottom: 16px">
+  <section><div class="filters">{{ m.country_select(country) }}<button class="btn" type="submit">{{ icon('list-filter', size=14) }} Filtrele</button></div></section>
+</form>
+
+{% if runs %}
+<div class="card" style="padding: 0">
+  <div class="table-container">
+  <table class="table">
+    <thead><tr><th>#</th><th>Ülke</th><th>Tür</th><th>Durum</th><th>Başlangıç</th><th>Süre</th><th class="n">Yeni</th><th class="n">Değişen</th><th class="n">Aynı</th><th>Diğer istatistikler</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      {% set st = r.stats or {} %}
+      <tr>
+        <td class="muted">{{ r.id }}</td>
+        <td>{{ m.country(r.country, short=true) }}</td>
+        <td>{{ MODE_LABELS.get(r.mode, r.mode) }}</td>
+        <td>{{ m.run_status(r.status) }}</td>
+        <td class="nowrap">{{ r.started_at | when }}</td>
+        <td class="nowrap">{{ r | duration }}</td>
+        <td class="n">{{ st.get('inserted', 0) | num }}</td>
+        <td class="n">{{ st.get('updated', 0) | num }}</td>
+        <td class="n">{{ st.get('unchanged', 0) | num }}</td>
+        <td>
+          <div class="kvs">{% for k, v in st.items() if k not in ('inserted', 'updated', 'unchanged') %}<span class="chip"><span class="muted">{{ k }}</span>&nbsp;{{ v | num }}</span>{% endfor %}</div>
+          {% if r.error %}<details style="margin-top: 6px"><summary>Hata ayrıntısı</summary><pre class="json">{{ r.error }}</pre></details>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% else %}
+  <div class="card"><section>{{ m.empty('activity', 'Henüz çalıştırma yok', 'Bir tarama başlatın: <span class="mono">corpreg run -c GE -m full</span>') }}</section></div>
+{% endif %}
+{% endblock %}

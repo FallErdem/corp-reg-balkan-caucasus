@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Bulunamadı · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Bulunamadı</span></li>{% endblock %}
+{% block content %}
+<div class="card"><section>
+  {{ m.empty('circle-alert', 'Kayıt bulunamadı', '<span class="mono">' ~ (record_id | e) ~ '</span> kimlikli kayıt yok. <a class="link" href="/arama">Şirket aramasına dönün</a>.') }}
+</section></div>
+{% endblock %}

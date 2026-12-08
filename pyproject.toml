@@ -21,6 +21,10 @@ dependencies = [
     "pyyaml>=6.0",
     "cyrtranslit>=1.2",
     "openpyxl>=3.1",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "jinja2>=3.1",
+    "markdown>=3.7",
 ]
 
 [project.optional-dependencies]
@@ -33,7 +37,7 @@ corpreg = "corpreg.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-corpreg = ["migrations/*.py", "migrations/versions/*.py", "migrations/*.mako", "reference/*.json.gz"]
+corpreg = ["migrations/*.py", "migrations/versions/*.py", "migrations/*.mako", "reference/*.json.gz", "web/templates/*.html", "web/static/*", "web/static/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

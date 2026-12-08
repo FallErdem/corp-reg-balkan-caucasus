@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Şirketler · Ticaret Sicili Toplayıcısı{% endblock %}
+{% block crumbs %}<li><span aria-current="page">Şirketler</span></li>{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Şirketler</h1>
+    <p>Ada (yerel ya da Latin harfle), kayıt numarasına ya da vergi numarasına göre arayın; filtreleyin ve indirin.</p>
+  </div>
+</div>
+
+<form class="card" action="/arama" method="get" style="margin-bottom: 16px" id="arama-formu">
+  <section>
+    <div class="filters">
+      <div class="search-input grow">
+        {{ icon('search') }}
+        <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Şirket adı, kayıt no ya da vergi no" aria-label="Arama" autofocus>
+      </div>
+      {{ m.country_select(f.country) }}
+      <select class="select w-md" name="status" aria-label="Durum">
+        <option value="">Tüm durumlar</option>
+        {% for key, label in STATUS_LABELS.items() %}<option value="{{ key }}" {{ 'selected' if key == f.status }}>{{ label }}</option>{% endfor %}
+      </select>
+      <button class="btn" type="submit">Ara</button>
+    </div>
+
+    <details {{ 'open' if f.advanced }} style="margin-top: 14px">
+      <summary>{{ icon('sliders-horizontal', size=14) }} Gelişmiş filtreler ve sıralama</summary>
+      <div class="filters" style="margin-top: 12px">
+        <label>Hukuki tür
+          <select class="select w-lg" name="legal_form">
+            <option value="">Hepsi</option>
+            {% for code, value, n in forms %}
+              {% set lat = latin(value, code) %}{% set mean = meaning(value, code) %}
+              <option value="{{ value }}" {{ 'selected' if value == f.legal_form }}>{% if not f.country %}{{ code }} · {% endif %}{{ lat or value }}{% if mean %} — {{ mean }}{% endif %}{% if lat %} ({{ value }}){% endif %} · {{ n | num }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Şehir
+          <div class="combobox w-lg" id="sehir">
+            <input type="text" role="combobox" class="input" placeholder="Latin ya da yerel yazımla yazın" autocomplete="off" spellcheck="false"
+                   aria-autocomplete="list" aria-expanded="false" aria-controls="sehir-listbox" value="{{ f.city }}">
+            <div id="sehir-popover" data-popover aria-hidden="true">
+              <div role="listbox" id="sehir-listbox" aria-orientation="vertical">
+                {% for c in cities %}
+                <div role="option" data-value="{{ c.value }}" data-label="{{ c.latin or c.value }}" data-filter="{{ c.latin or '' }} {{ c.value }}" {{ 'aria-selected="true"' | safe if c.value == f.city }}>
+                  <span class="dual"><span>{{ c.latin or c.value }}{% if not f.country %} <span class="meaning">· {{ c.country }}</span>{% endif %}</span>{% if c.latin %}<span class="orig">{{ c.value }}</span>{% endif %}</span>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+            <input type="hidden" name="city" value="{{ f.city }}">
+          </div>
+        </label>
+        <label>Kuruluş yılı (en erken)<input class="input w-sm" type="number" name="year_from" value="{{ f.year_from or '' }}" min="1800" max="2100" placeholder="1990"></label>
+        <label>Kuruluş yılı (en geç)<input class="input w-sm" type="number" name="year_to" value="{{ f.year_to or '' }}" min="1800" max="2100" placeholder="2026"></label>
+        <label>Sıralama
+          <select class="select w-md" name="sort">
+            <option value="">Otomatik (ad araması: ada göre, diğerleri: kayıt no)</option>
+            {% for key, label in SORTS.items() %}<option value="{{ key }}" {{ 'selected' if key == f.sort }}>{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <a class="btn" data-variant="ghost" href="/arama">{{ icon('x', size=14) }} Temizle</a>
+      </div>
+      <p class="hint">Şehir: listeden seçebilir ya da yazıp Enter'a basabilirsiniz; "tbilisi" de "თბილისი" de aynı şehri bulur. Latin harfli adlar resmi transliterasyonla üretildi (ör. Gürcüce ფ → p): "alfa" bulunmazsa "alpa" deneyin.</p>
+    </details>
+  </section>
+</form>
+
+{% if result.message %}
+  <div class="alert"><strong>{{ icon('circle-alert') }} {{ result.message }}</strong></div>
+{% else %}
+  <div class="result-bar">
+    <div class="muted">
+      {% if result.total %}<strong style="color: var(--foreground)">{{ result.total | num }}{{ '+' if result.capped }}</strong> sonuç{% if result.total > page_size %} · sayfa {{ result.page }}{% endif %}
+        {% if result.capped %} · ilk {{ result.total | num }} sonuç gezilebilir, aramayı daraltın{% endif %}
+      {% endif %}
+    </div>
+    {% if result.total %}
+    <div class="page-actions">
+      <a class="btn" data-variant="outline" data-size="sm" href="/arama/indir?{{ f.query_string(format='csv') }}" data-tooltip="En fazla {{ download_cap | num }} kayıt" data-side="bottom">{{ icon('file-spreadsheet', size=14) }} CSV</a>
+      <a class="btn" data-variant="outline" data-size="sm" href="/arama/indir?{{ f.query_string(format='json') }}" data-tooltip="En fazla {{ download_cap | num }} kayıt" data-side="bottom">{{ icon('file-json', size=14) }} JSON</a>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if result.rows %}
+  <div class="card" style="padding: 0">
+    <div class="table-container">
+    <table class="table">
+      <thead><tr><th>Ülke</th><th>Ad</th><th>Kayıt no</th><th>Hukuki tür</th><th>Durum</th><th>Kuruluş</th><th>Şehir</th></tr></thead>
+      <tbody>
+      {% for c in result.rows %}
+        <tr>
+          <td>{{ m.country(c.country, short=true) }}</td>
+          <td style="max-width: 360px">{{ m.company_name(c) }}</td>
+          <td class="mono small">{{ c.registration_number }}</td>
+          <td class="small" style="max-width: 240px">{% if c.legal_form %}{{ m.dual(c.legal_form, c.country, with_meaning=true) }}{% endif %}</td>
+          <td>{{ m.status(c.status) }}</td>
+          <td class="nowrap">{{ c.incorporation_date | when }}</td>
+          <td class="small">{% if c.city %}{{ m.dual(c.city, c.country) }}{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <nav class="pager">
+    {% if result.page > 1 %}<a class="btn" data-variant="outline" data-size="sm" href="/arama?{{ f.query_string(sayfa=result.page - 1) }}">{{ icon('chevron-left', size=14) }} Önceki</a>{% endif %}
+    {% if result.has_next %}<a class="btn" data-variant="outline" data-size="sm" href="/arama?{{ f.query_string(sayfa=result.page + 1) }}">Sonraki {{ icon('chevron-right', size=14) }}</a>{% endif %}
+  </nav>
+  {% else %}
+    <div class="card"><section>{{ m.empty('inbox', 'Sonuç bulunamadı', 'Farklı bir yazım ya da Latin harfle deneyin.') }}</section></div>
+  {% endif %}
+{% endif %}
+<script>
+  // Şehir kutusuna listeden seçmeden yazılan metin de filtre olarak gönderilsin (sunucu Latin ve yerel yazımda arar).
+  document.getElementById("arama-formu").addEventListener("submit", function () {
+    var box = document.getElementById("sehir"), typed = box.querySelector("input[role=combobox]").value.trim();
+    var hidden = box.querySelector("input[type=hidden]"), chosen = box.querySelector("[role=option][aria-selected=true]");
+    if (!typed) hidden.value = "";
+    else if (!chosen || (chosen.dataset.label || "").trim() !== typed) hidden.value = typed;
+  });
+</script>
+{% endblock %}
