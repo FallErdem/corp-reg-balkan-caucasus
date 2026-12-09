@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<Message><Body><Deeds>
+<Deed DeedStatus="N" CompanyName="ДИМОВ 2026" GUID="g1" UIC="209053691" LegalForm="EOOD">
+ <IncomingPackageInfo IncomingNumber="20261208100000" PackageType="ForChange"/>
+ <SubDeed SubUIC="0016" SubUICType="MainCircumstances" SubDeedStatus="A">
+  <Seat FieldOperation="Add" FieldIdent="00050" FieldEntryNumber="20261208100000"
+        FieldEntryDate="2026-12-08T10:00:00"><Address><Country>БЪЛГАРИЯ</Country><IsForeign>false</IsForeign>
+   <Settlement>гр. София</Settlement><Area>р-н Лозенец</Area><PostCode>1164</PostCode><HousingEstate/>
+   <Street>бул. Черни връх</Street><StreetNumber>25</StreetNumber><Block/><Entrance/><Floor>3</Floor>
+   <Apartment/></Address></Seat>
+  <Managers FieldOperation="Add" FieldIdent="00070" FieldEntryNumber="20261208100000"
+            FieldEntryDate="2026-12-08T10:00:00">
+   <Manager RecordID="2"><Person><Indent>aa</Indent><Name>ИВАН ПЕТРОВ</Name><IndentType>EGN</IndentType></Person></Manager>
+  </Managers>
+ </SubDeed>
+</Deed>
+<Deed DeedStatus="C" CompanyName="СПОРТ ФАЙНДЪРС" GUID="g2" UIC="205188241" LegalForm="EOOD">
+ <SubDeed SubUIC="0015" SubUICType="MainCircumstances" SubDeedStatus="A">
+  <AddemptionOfTrader FieldOperation="Add" FieldIdent="00270" FieldEntryNumber="20261208110000"
+                      FieldEntryDate="2026-12-08T11:00:00">1</AddemptionOfTrader>
+ </SubDeed>
+</Deed>
+<Deed DeedStatus="N" CompanyName="МТЕ България" GUID="g3" UIC="207916318" LegalForm="EOOD">
+ <SubDeed SubUIC="0016" SubUICType="B6_Liquidation" SubDeedStatus="A">
+  <StopOfLiquidation FieldOperation="Add" FieldIdent="00810" FieldEntryNumber="20261208120000"
+                     FieldEntryDate="2026-12-08T12:00:00">1</StopOfLiquidation>
+  <Liquidators FieldOperation="Erase" FieldIdent="00800" FieldEntryNumber="20261208120000"
+               FieldEntryDate="2026-12-08T12:00:00"/>
+ </SubDeed>
+</Deed>
+</Deeds></Body></Message>

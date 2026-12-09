@@ -101,6 +101,11 @@ RULES: dict[str, CountryRules] = {
             "Kodlama bozulması: Latin harfli ad": "kaynaktaki bozuk tırnaklar ('â€ž ... â€œ') ad çevrilirken aynen kalıyor",
         },
     ),
+    "BG": CountryRules(
+        # EIK (ЕИК): 9 hane; şube ve benzeri alt birimlerde 13 hane. EIK aynı zamanda vergi numarasıdır.
+        registration_re=r"^(\d{9}|\d{13})$", registration_note="EIK (9 hane; alt birimlerde 13 hane)",
+        tax_re=r"^(\d{9}|\d{13})$", tax_note="EIK ile aynı",
+    ),
     "AM": CountryRules(
         registration_re=r"^\d+(\.\d+){1,2}$", registration_note="ofis.tür.sıra (bireyselde ofis.sıra)",
         tax_re=r"^\d{8}$", tax_note="8 hane (ՀՎՀՀ)",

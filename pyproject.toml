@@ -9,7 +9,7 @@ description = "Ticaret sicili toplayıcısı: Yunanistan, Sırbistan, Bulgarista
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "httpx>=0.28",
+    "httpx[socks]>=0.28",  # socks5:// proxy desteği (Bulgaristan)
     "certifi>=2024.2",
     "tenacity>=9.0",
     "sqlalchemy>=2.0",

@@ -95,3 +95,47 @@ def test_armenian_rules_and_case():
 )
 def test_stray_cyrillic_and_greek_letters(text, lang, expected):
     assert to_latin(text, lang) == expected
+
+
+# --- Bulgarca: 2009 Transliterasyon Yasası --------------------------------------------------------------
+@pytest.mark.parametrize(
+    "bg, latin",
+    [
+        # Şirket adları: sicildeki gerçek kayıtlar (07.12.2026 günlük dosyası)
+        ("ЖЕЛЕЗОПЪТ", "ZHELEZOPAT"),                       # ж->zh, ъ->a; tamamı büyük: çift harf de büyük
+        ("ХАМЪРС КРЕДИТ КОНСУЛТ", "HAMARS KREDIT KONSULT"), # х->h, ъ->a
+        ("ДОКТОР ПРИВЕ- АМБУЛАТОРИЯ", "DOKTOR PRIVE- AMBULATORIA"),  # kelime sonu "ия" -> "ia"
+        ("ИНСТИТУТ ЗА ОБЩЕСТВЕНИ ПОЛИТИКИ", "INSTITUT ZA OBSHTESTVENI POLITIKI"),  # щ->sht
+        ("ЦАРЕВБРОД", "TSAREVBROD"),                       # ц->ts
+        ("ИК ЖЕЛЬО УЧКОВ", "IK ZHELYO UCHKOV"),             # ьо -> yo, ч -> ch
+        ("ВЯРА М-ИНВЕСТ", "VYARA M-INVEST"),               # я -> ya (kelime ortasında)
+        ("УЧИЛИЩНО НАСТОЯТЕЛСТВО-СТЕФАН КАРАДЖА", "UCHILISHTNO NASTOYATELSTVO-STEFAN KARADZHA"),  # дж -> dzh
+        ("Диджитъл Ауто Маркет", "Didzhital Auto Market"),  # küçük harfli kelimeler: yalnız baş harf büyük
+        # Yer ve kişi adları (yasadaki örnekler)
+        ("София", "Sofia"), ("Тракия", "Trakia"), ("Мария", "Maria"), ("ЮЛИЯ", "YULIA"),
+        ("гр. Велико Търново", "gr. Veliko Tarnovo"),
+        ("Жеко Щерев", "Zheko Shterev"),                    # büyük harf çift harfe dönüşünce: Zh, Sht
+        ("Йордан Йовков", "Yordan Yovkov"),                 # й -> y, йо -> yo
+    ],
+)
+def test_bulgarian_streamlined_system(bg, latin):
+    assert to_latin(bg, "bg") == latin
+
+
+def test_bulgarian_special_cases():
+    assert to_latin("България", "bg") == "Bulgaria"        # ülkenin adı: gelenek (ъ->a kuralının istisnası)
+    assert to_latin("МС Капитал БЪЛГАРИЯ", "bg") == "MS Kapital BULGARIA"
+    assert to_latin("Ия", "bg") == "Ia"                    # tek başına "ия" de kelime sonu sayılır
+    assert to_latin("ИЯСЕН", "bg") == "IYASEN"             # kelime ortasındaki "ия" kuralın dışında
+    assert to_latin("2Б2Е груп", "bg") == "2B2E grup"      # rakamlarla karışık Kiril
+    assert to_latin("„НИКИ 0882“ Ltd.", "bg") == "„NIKI 0882“ Ltd."  # Latin kısımlar ve noktalama korunur
+
+
+def test_bulgarian_homoglyphs_and_foreign_letters():
+    assert to_latin("СOMPANY Груп", "bg") == "COMPANY Grup"  # Latin kelimedeki Kiril "С" -> Latin "C"
+    assert to_latin("ДЕЛЯНА APT", "bg") == "DELYANA APT"     # Latin harfli kelimeye dokunulmaz
+    assert to_latin("Ωμέγα ООД", "bg") == "Omega OOD"         # Yunan harfi
+    assert to_latin("Ёлка", "bg") == "Yolka"                  # Bulgarcada olmayan Kiril harf
+    # Çoğu Kiril olan kelimede baştaki Latin "E" (sicilde gerçek kayıt): Kiril harfler yine çevrilir
+    assert to_latin("EКСЕЛЕНСИ", "bg") == "EKSELENSI"
+    assert to_latin("ЛOНДОН", "bg") == "LONDON"               # Latin "O" karışmış Kiril kelime

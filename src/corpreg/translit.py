@@ -17,6 +17,13 @@ ISO 9985 yalnız 23'ünü. Ermenistan'ın 2011 ulusal taslak sistemi de kesmeler
 Kurallar: ե kelime başında ve ünlüden sonra "ye"; ո kelime başında "vo" (ով hariç); ու "u";
 և (ve "եւ") kelime başında/tek başına ve ünlüden sonra "yev", diğer yerlerde "ev".
 
+Bulgarca: 2009 Transliterasyon Yasası (Закон за транслитерацията; BM'nin de önerdiği "Streamlined System").
+ж→zh, х→h, ц→ts, ч→ch, ш→sh, щ→sht, ъ→a, ь→y, ю→yu, я→ya; kelime sonundaki "ия" → "ia" (София → Sofia);
+ülkenin adı gelenekle "Bulgaria" yazılır (yasanın 6. maddesi). Sırpçadaki gibi tamamı büyük harfli kelimelerde
+çift harfler de büyük olur ("ЖЕЛЕЗОПЪТ" → "ZHELEZOPAT"). Harfleri çoğunlukla Latin olan kelimedeki Kiril harf
+görünüşü aynı Latin harfe çevrilir ("СOMPANY" → "COMPANY"); çoğunlukla Kiril olan kelimedeki Latin harf olduğu gibi
+kalır, Kiril harfler çevrilir ("EКСЕЛЕНСИ" → "EKSELENSI").
+
 Gürcüce ve Ermenice adlara karışmış Kiril ve Yunan harfleri de çevrilir (doğrulama özeti 2026-12-08: Gürcistan'da 11
 kayıt). Latin harfli bir kelimenin içindeki Kiril harf, görünüşü aynı Latin harfe çevrilir (kaynakta "СOMPANY"
 yazılmış, Latin "C" yerine Kiril "С"; Rusça okunuşla "SOMPANY" olurdu). Tamamen Kiril kelimeler Rusça okunuşla
@@ -30,7 +37,7 @@ import unicodedata
 
 import cyrtranslit
 
-SUPPORTED = {"sr", "ka", "hy"}
+SUPPORTED = {"sr", "ka", "hy", "bg"}
 _WORD = re.compile(r"\w+")
 
 _KA = {
@@ -139,6 +146,41 @@ def _hy_word(word: str) -> str:
     return result[:1].upper() + result[1:] if word[:1].isupper() else result
 
 
+_BG = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "zh", "з": "z", "и": "i", "й": "y",
+    "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sht", "ъ": "a", "ь": "y", "ю": "yu", "я": "ya",
+    # Bulgarca alfabede olmayan ama kaynaklarda görülebilen Kiril harfler (Rusça/Ukraynaca/Sırpça adlar)
+    "ё": "yo", "ы": "y", "э": "e", "і": "i", "ї": "yi", "є": "ye", "ґ": "g", "ј": "y", "ђ": "dj", "ћ": "c",
+    "љ": "lj", "њ": "nj", "џ": "dzh", "ѝ": "i",
+}
+
+
+def _bg_word(word: str) -> str:
+    cyr = len(_CYRILLIC.findall(word))
+    if not cyr:
+        return word
+    lat = len(_LATIN.findall(word))
+    if lat >= cyr:  # Latin kelimeye karışmış Kiril harf: görünüşü aynı Latin harf ("СOMPANY" -> "COMPANY")
+        word = word.translate(_CYRILLIC_LOOKALIKE)
+        if not _CYRILLIC.search(word):
+            return word
+    low = word.lower()
+    if low == "българия":
+        pieces, cases = ["bulgaria"], [word[0].isupper()]
+    else:
+        # Kiril harfler çevrilir, diğerleri (Latin harf, rakam) olduğu gibi kalır ("EКСЕЛЕНСИ" -> "EKSELENSI")
+        pieces = [_BG.get(ch, ch) if _CYRILLIC.match(ch) else word[i] for i, ch in enumerate(low)]
+        if low.endswith("ия"):
+            pieces[-1] = "a"  # kelime sonundaki "ия" -> "ia"
+        cases = [ch.isupper() for ch in word]
+    letters = [c for c in word if c.isalpha()]
+    if len(letters) >= 2 and all(c.isupper() for c in letters):
+        return "".join(pieces).upper()
+    # Büyük harf çift harfe dönüşürse yalnız ilk harfi büyük olur (Жеко -> Zheko)
+    return "".join(p[:1].upper() + p[1:] if up else p for p, up in zip(pieces, cases))
+
+
 def to_latin(text: str | None, lang: str) -> str | None:
     if text is None:
         return None
@@ -149,6 +191,8 @@ def to_latin(text: str | None, lang: str) -> str | None:
         return _stray_to_latin(_WORD.sub(lambda m: _ka_word(m.group(0)), text))
     if lang == "hy":
         return _stray_to_latin(_WORD.sub(lambda m: _hy_word(m.group(0)), text))
+    if lang == "bg":
+        return _stray_to_latin(_WORD.sub(lambda m: _bg_word(m.group(0)), text))
 
     def convert(match: re.Match) -> str:
         word = match.group(0)

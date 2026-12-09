@@ -11,7 +11,7 @@ from functools import lru_cache
 from corpreg.translit import SUPPORTED, to_latin
 
 # Ülke -> transliterasyon dili (translit.py'nin desteklediği diller)
-LANGUAGES = {"GE": "ka", "AM": "hy", "RS": "sr"}
+LANGUAGES = {"GE": "ka", "AM": "hy", "RS": "sr", "BG": "bg"}
 
 # Hukuki türlerin Türkçe anlamı: ülke -> {kaynaktaki yazım: anlam}. Bilinmeyen türlerde anlam gösterilmez.
 # Liste veritabanındaki gerçek değerlerden çıkarıldı (2026-12-08); Ermenistan'da yalnız anlamından emin olunan kodlar.
@@ -61,6 +61,23 @@ LEGAL_FORM_MEANINGS: dict[str, dict[str, str]] = {
         "ՀՄ": "Vakıf",
         "ՊՈԱԿ": "Devlet kâr amacı gütmeyen kuruluşu",
         "ՀՈԱԿ": "Belediye kâr amacı gütmeyen kuruluşu",
+    },
+    # Bulgaristan: sicilin Bulgarca hukuki tür adları (bg_parse.LEGAL_FORMS)
+    "BG": {
+        "Еднолично дружество с ограничена отговорност": "Tek ortaklı limited şirket (EOOD)",
+        "Дружество с ограничена отговорност": "Limited şirket (OOD)",
+        "Акционерно дружество": "Anonim şirket (AD)",
+        "Еднолично акционерно дружество": "Tek ortaklı anonim şirket (EAD)",
+        "Едноличен търговец": "Şahıs işletmesi (tek tacir, ET)",
+        "Събирателно дружество": "Kollektif şirket (SD)",
+        "Командитно дружество": "Komandit şirket (KD)",
+        "Дружество с променлив капитал": "Değişken sermayeli şirket (DPK)",
+        "Еднолично дружество с променлив капитал": "Tek ortaklı değişken sermayeli şirket (EDPK)",
+        "Кооперация": "Kooperatif",
+        "Клон на чуждестранен търговец": "Yabancı şirket şubesi",
+        "Сдружение": "Dernek",
+        "Фондация": "Vakıf",
+        "Народно читалище": "Halk kültür merkezi (çitalişte)",
     },
 }
 

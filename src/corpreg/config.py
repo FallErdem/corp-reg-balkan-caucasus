@@ -72,6 +72,8 @@ class SourceConfig(BaseModel):
     backoff_max_seconds: float = 300
     retry_after_max_seconds: float = 3600
     timeout_seconds: float = 60
+    # Bağlantı kurma için ayrı (daha kısa) zaman aşımı; boşsa timeout_seconds. Çalışmayan proxy'lerde uzun beklememek için.
+    connect_timeout_seconds: float | None = None
     batch_size: int = 500
     user_agent: str = "corpreg/0.1"
     proxy: str | None = None

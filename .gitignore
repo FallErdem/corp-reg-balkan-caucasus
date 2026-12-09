@@ -12,3 +12,5 @@ data/*
 exports/
 logs/*
 !logs/.gitkeep
+# Bulgaristan için proxy listesi (kişiye özel, sık değişir)
+bg_proxies.txt
