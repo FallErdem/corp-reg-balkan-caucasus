@@ -1,0 +1,196 @@
+{
+ "deedStatus": 1,
+ "companyName": "Смарт Софтуер Груп",
+ "uic": "209053718",
+ "legalForm": 4,
+ "sections": [
+  {
+   "subUICType": 1,
+   "nameCode": "CR_GL_GENERAL_STATUS_L",
+   "order": "20001",
+   "subDeeds": [
+    {
+     "subUIC": "0016",
+     "subUICType": 1,
+     "subDeedStatus": 2,
+     "sectionName": "CR_GL_GENERAL_STATUS_L",
+     "subDeedIsClosed": false,
+     "groups": [
+      {
+       "groupID": 415,
+       "nameCode": "CR_GL_MAIN_CIRCUMSTANCES_L",
+       "order": "20001",
+       "fields": [
+        {
+         "nameCode": "CR_F_1_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>209053718</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00010",
+         "fieldOperation": 3,
+         "order": "00010"
+        },
+        {
+         "nameCode": "CR_F_2_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Смарт Софтуер Груп</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00020",
+         "fieldOperation": 3,
+         "order": "00020"
+        },
+        {
+         "nameCode": "CR_F_3_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Дружество с ограничена отговорност</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00030",
+         "fieldOperation": 3,
+         "order": "00030"
+        },
+        {
+         "nameCode": "CR_F_4_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Smart Software Group OOD</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00040",
+         "fieldOperation": 3,
+         "order": "00040"
+        },
+        {
+         "nameCode": "CR_F_5_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Country: БЪЛГАРИЯ<br/>Region: Варна, Municipality: Варна<br />City/Village: гр. Варна, p.c. 9000<br />р-н Аспарухово<br/>str. ул. Моряшка № 23, fl. 7, ap. 55 Phone:  0895003162<br/>Email address: <a style=\"text-decoration:underline;color:black\" href=\"mailto:c.penchew@gmail.com\">c.penchew@gmail.com</a></p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00050",
+         "fieldOperation": 3,
+         "order": "00050"
+        },
+        {
+         "nameCode": "CR_F_6_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Покупки на стоки или други вещи с цел препродажба в първоначален, преработен или обработен вид; транспортна дейност, както и други дейности, които не са забранени от закона.</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00060",
+         "fieldOperation": 3,
+         "order": "00060"
+        },
+        {
+         "nameCode": "CR_F_7_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Светослав Веселинов Пенчев, Country: БЪЛГАРИЯ</p></div><hr class='hr--report' /><div class='record-container record-container--preview'><p class='field-text'>Цветомир Веселинов Пенчев, Country: БЪЛГАРИЯ</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00070",
+         "fieldOperation": 3,
+         "order": "00070"
+        },
+        {
+         "nameCode": "CR_F_11_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>otherwise:<br />заедно и поотделно</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00110",
+         "fieldOperation": 3,
+         "order": "00110"
+        },
+        {
+         "nameCode": "CR_F_19_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Светослав Веселинов Пенчев, Country: БЪЛГАРИЯ, Portion of shareholding: 5.00 €</p></div><hr class='hr--report' /><div class='record-container record-container--preview'><p class='field-text'>Цветомир Веселинов Пенчев, Country: БЪЛГАРИЯ, Portion of shareholding: 5.00 €</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00190",
+         "fieldOperation": 3,
+         "order": "00190"
+        }
+       ]
+      },
+      {
+       "groupID": 16,
+       "nameCode": "CR_GL_FUND_L",
+       "order": "20002",
+       "fields": [
+        {
+         "nameCode": "CR_F_31_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>10.00 €</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00310",
+         "fieldOperation": 3,
+         "order": "00310"
+        },
+        {
+         "nameCode": "CR_F_32_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>10.00 €</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "00320",
+         "fieldOperation": 3,
+         "order": "00320"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "subUICType": 13,
+   "nameCode": "CR_GL_CURRENT_CONSTUTIVE_ACT_L",
+   "order": "20001",
+   "subDeeds": [
+    {
+     "subUIC": "0016",
+     "subUICType": 13,
+     "subDeedStatus": 0,
+     "sectionName": "CR_GL_ANNOUNCED_ACTS_L",
+     "subDeedIsClosed": false,
+     "groups": [
+      {
+       "groupID": 451,
+       "nameCode": "CR_GL_CURRENT_CONSTUTIVE_ACT_L",
+       "order": "20001",
+       "fields": [
+        {
+         "nameCode": "CR_F_1001_L",
+         "htmlData": "<div class='record-container record-container--preview'><p class='field-text'>Актуален дружествен договор/учредителен акт/устав<br />Date of announcement: 07.12.2026 26. 08:03:09</p></div>",
+         "fieldEntryNumber": "20261207080309",
+         "recordMinActionDate": "2026-12-07T08:03:09",
+         "fieldEntryDate": "2026-12-07T08:03:09",
+         "fieldActionDate": "2026-12-07T08:03:09",
+         "fieldIdent": "1001AJ",
+         "fieldOperation": 3,
+         "order": "1001AJ"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "entryDate": "2026-12-09T22:59:59.999+02:00",
+ "fullName": "\"Смарт Софтуер Груп\" LLC",
+ "hasInstructions": false
+}

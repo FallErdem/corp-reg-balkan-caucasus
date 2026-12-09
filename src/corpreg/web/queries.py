@@ -72,6 +72,13 @@ class SearchResult:
         return self.page * PAGE_SIZE < self.total
 
 
+def _name_matches(pattern: str, *columns):
+    """Ad, aranan metni içeriyor mu: büyük/küçük harf ve işaret farkı gözetilmez ("cacak" -> "Čačak").
+    Index'ler aynı ifade üzerine kurulu (migration 0007)."""
+    folded = func.f_unaccent(pattern)
+    return or_(*(func.f_unaccent(c).ilike(folded) for c in columns))
+
+
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -103,7 +110,7 @@ def _conditions(f: SearchFilters, cities: list[str] | None = None) -> tuple[list
         if len(q) < MIN_NAME_QUERY:
             return conditions, order, f"Ad araması için en az {MIN_NAME_QUERY} karakter yazın."
         pattern = f"%{_escape_like(q)}%"
-        conditions.append(or_(Company.legal_name.ilike(pattern), Company.legal_name_latin.ilike(pattern)))
+        conditions.append(_name_matches(pattern, Company.legal_name, Company.legal_name_latin))
         order = SORTS["ad"][1]
     if f.sort in SORTS:
         order = SORTS[f.sort][1]
@@ -114,7 +121,8 @@ def search_companies(session: Session, filters: SearchFilters | None = None, pag
     """Ada (yerel ya da Latin), kayıt numarasına ya da vergi numarasına göre arar; filtreler ve sıralama.
 
     Yalnız rakam (ve . / -) içeren metin numara sayılır: kayıt numarası ya da vergi numarası tam eşleşir.
-    Diğer metinler adın içinde aranır (büyük/küçük harf fark etmez). Metin boşsa filtrelere uyan tüm kayıtlar.
+    Diğer metinler adın içinde aranır (büyük/küçük harf ve işaret farkı gözetilmez: "cacak" -> "Čačak").
+    Metin boşsa filtrelere uyan tüm kayıtlar.
     """
     f = filters or SearchFilters(**kw)
     page = max(page, 1)
@@ -245,7 +253,7 @@ def search_people(session: Session, q: str, country: str = "", limit: int = 300)
         return [], f"Kişi araması için en az {MIN_NAME_QUERY} karakter yazın."
     pattern = f"%{_escape_like(q)}%"
     query = (select(Officer, Company).join(Company, Company.record_id == Officer.record_id)
-             .where(or_(Officer.name.ilike(pattern), Officer.name_latin.ilike(pattern)))
+             .where(_name_matches(pattern, Officer.name, Officer.name_latin))
              .order_by(Officer.name, Company.legal_name, Officer.id).limit(limit))
     if country:
         query = query.where(Company.country == country)

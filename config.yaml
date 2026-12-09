@@ -9,6 +9,7 @@
 # backoff_max_seconds : tek bir beklemenin üst sınırı
 # retry_after_max_seconds: sunucu "Retry-After" ile bekleme süresi söylerse uyulacak en uzun süre
 # timeout_seconds     : tek bir isteğin zaman aşımı
+# connect_timeout_seconds: bağlantı kurmanın zaman aşımı (boş = timeout_seconds)
 # batch_size          : veritabanına kaç kayıtta bir yazılacağı (ve checkpoint alınacağı)
 # proxy               : o ülkenin isteklerinde kullanılacak proxy (boş = .env'deki HTTP_PROXY_URL veya hiç)
 # max_skip_ratio      : bozuk olduğu için atlanan kayıtların oranı bunu aşarsa çalıştırma "failed" sayılır
@@ -43,7 +44,29 @@ countries:
     extra_ca_files:
       - certs/sectigo_ssl2buy_emea_rsa_dv_ca.pem
   BG:
+    # data.egov.bg yalnız Bulgaristan IP'lerine açık: proxy .env'de PROXY_URL_BG ya da bg_proxies.txt (README).
+    # Günlük dosyalar 13 MB'a kadar çıkabiliyor ve sunucu dosyayı istek gelince hazırlıyor: zaman aşımı uzun.
+    # Çalışmayan proxy'de uzun süre beklememek için her istek bir kez yeniden denenir, sonra sıradaki proxy'ye geçilir.
     requests_per_minute: 30
+    timeout_seconds: 180
+    connect_timeout_seconds: 30
+    max_retries: 1
+    options:
+      proxies_file: bg_proxies.txt     # her satırda bir proxy (http://ip:port ya da socks5://ip:port)
+      proxy_rounds: 2                  # bir dosya için proxy listesi kaç tur denensin (sonra indirme durur)
+      proxy_round_pause_seconds: 60
+      max_downloads_per_run: 0         # 0: sınırsız
+      download: true                   # false: yalnız elde olan dosyalar işlenir
+      rebuild_state: false             # true: data/bg/state.sqlite baştan kurulur (bir kez çalıştırıp geri alın)
+      # Günlük dosyalarda eksik kalan şirketler sicil portalından (portal.registryagency.bg) tamamlanır.
+      # Portal dakikada ~5 isteğin üstünde 429 veriyor: en çok 5, varsayılan 4. 240 şirket ~1 saat sürer.
+      portal_fill: true
+      portal_requests_per_minute: 4
+      portal_max_per_run: 240          # 0: sıradakilerin hepsi (günlerce sürebilir)
+      portal_pause_seconds: 300        # 429/5xx'te ilk bekleme, her seferinde iki katı
+      portal_max_pause_seconds: 3600
+      portal_max_busy: 5               # arka arkaya bu kadar hatadan sonra portal sonraki çalıştırmaya kalır
+      portal_on_refresh: true          # refresh-ids'te istenen şirketler portaldan yeniden sorulsun
   GE:
     requests_per_minute: 30
   AM:

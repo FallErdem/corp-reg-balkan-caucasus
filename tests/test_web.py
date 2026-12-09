@@ -127,6 +127,18 @@ def test_company_page_history_and_related(client):
     assert missing.status_code == 404 and "bulunamadı" in missing.text
 
 
+def test_name_search_ignores_diacritics(session_factory, client):
+    load(session_factory, [rec("87654321", country="RS", legal_name="ČAČAK ŠPED DOO", legal_name_latin="ČAČAK ŠPED DOO",
+                               officers=[OfficerRecord(name="Đorđe Šćekić", name_latin="Đorđe Šćekić",
+                                                       role="direktor")])])
+    with session_factory() as s:
+        for q in ("cacak sped", "Čačak", "CACAK"):
+            assert ids(queries.search_companies(s, q=q).rows) == ["RS:87654321"], q
+        people, _ = queries.search_people(s, "dorde scekic")
+        assert [p["name"] for p in people] == ["Đorđe Šćekić"]
+        assert sorted(ids(queries.search_companies(s, q="alfa").rows)) == ["GE:200000001", "RS:12345678"]
+
+
 def test_people_search_groups_by_person(session_factory, client):
     with session_factory() as s:
         people, message = queries.search_people(s, "beridze")
@@ -171,8 +183,9 @@ def test_json_api(client):
 def test_search_indexes_exist(session_factory, client):
     with session_factory() as s:
         names = set(s.scalars(text("SELECT indexname FROM pg_indexes WHERE tablename IN ('companies', 'officers')")))
-    assert {"ix_companies_legal_name_trgm", "ix_companies_legal_name_latin_trgm", "ix_officers_name_trgm",
-            "ix_officers_name_latin_trgm"} <= names
+    assert {"ix_companies_legal_name_unaccent_trgm", "ix_companies_legal_name_latin_unaccent_trgm",
+            "ix_officers_name_unaccent_trgm", "ix_officers_name_latin_unaccent_trgm"} <= names
+    assert not {"ix_companies_legal_name_trgm", "ix_officers_name_trgm"} & names  # 0007 eskilerini kaldırdı
 
 
 def test_legal_form_labels():

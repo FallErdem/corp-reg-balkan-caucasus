@@ -109,7 +109,7 @@ class HttpClient:
         self._next_allowed = 0.0
         self._client = httpx.Client(
             headers={"User-Agent": cfg.user_agent, **(headers or {})},
-            timeout=cfg.timeout_seconds,
+            timeout=httpx.Timeout(cfg.timeout_seconds, connect=cfg.connect_timeout_seconds or cfg.timeout_seconds),
             proxy=cfg.proxy or None,
             verify=build_ssl_context(cfg.extra_ca_files) if cfg.extra_ca_files else True,
             transport=transport,
@@ -136,6 +136,8 @@ class HttpClient:
 
     def _backoff(self, state: RetryCallState) -> float:
         exc = state.outcome.exception() if state.outcome else None
+        if state.attempt_number > self.cfg.max_retries:
+            return 0  # son denemeydi: yeniden denenmeyecek (tenacity beklemeyi durmadan önce sorar)
         if isinstance(exc, RetryableHTTPError) and exc.retry_after is not None:
             # Sunucunun söylediği süreye uyulur (backoff üst sınırıyla kısılmaz; yoksa erken
             # denenip yine reddediliriz). Yalnız aşırı değerlere karşı ayrı bir üst sınır var.
