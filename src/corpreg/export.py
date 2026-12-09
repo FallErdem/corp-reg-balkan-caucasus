@@ -13,6 +13,7 @@ kayıtlardan seçilir (varsa), company_history örnekte görünsün diye.
 from __future__ import annotations
 
 import csv
+import gzip
 import json
 from collections import defaultdict
 from collections.abc import Iterator
@@ -121,17 +122,25 @@ def company_document(company: Company, history: list[dict]) -> dict:
     }
 
 
-def export_country(session: Session, country: str, out_dir: Path, limit: int) -> ExportResult | None:
-    """Bir ülkeyi dışa aktarır; ülkede kayıt yoksa None. limit=0: tüm kayıtlar."""
+def _open_text(path: Path, compress: bool, encoding: str, newline: str):
+    if compress:
+        return gzip.open(path, "wt", encoding=encoding, newline=newline)
+    return path.open("w", encoding=encoding, newline=newline)
+
+
+def export_country(session: Session, country: str, out_dir: Path, limit: int,
+                   compress: bool = False) -> ExportResult | None:
+    """Bir ülkeyi dışa aktarır; ülkede kayıt yoksa None. limit=0: tüm kayıtlar. compress: gzip (.gz)."""
     if session.scalar(text("SELECT 1 FROM companies WHERE country = :c LIMIT 1"), {"c": country}) is None:
         return None
     ids = sample_ids(session, country, limit) if limit > 0 else None
     kind = "sample" if limit > 0 else "full"
     out_dir.mkdir(parents=True, exist_ok=True)
-    jsonl_path, csv_path = out_dir / f"{country}_{kind}.jsonl", out_dir / f"{country}_{kind}.csv"
+    ext = ".gz" if compress else ""
+    jsonl_path, csv_path = out_dir / f"{country}_{kind}.jsonl{ext}", out_dir / f"{country}_{kind}.csv{ext}"
     count = with_history = 0
-    with jsonl_path.open("w", encoding="utf-8", newline="\n") as fj, \
-            csv_path.open("w", encoding="utf-8-sig", newline="") as fc:
+    with _open_text(jsonl_path, compress, "utf-8", "\n") as fj, \
+            _open_text(csv_path, compress, "utf-8-sig", "") as fc:
         writer = csv.DictWriter(fc, fieldnames=COMPANY_FIELDS)
         writer.writeheader()
         for batch in _batches(session, country, ids):

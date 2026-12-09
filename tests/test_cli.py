@@ -43,3 +43,34 @@ def test_sigterm_behaves_like_ctrl_c():
             os.kill(os.getpid(), signal.SIGTERM)  # işleyici bir sonraki adımda KeyboardInterrupt fırlatır
     finally:
         signal.signal(signal.SIGTERM, old)
+
+
+@pytest.fixture
+def fake_refresh(monkeypatch):
+    calls = []
+
+    def run_country(code, mode, settings, app_cfg, sf, ids=None):
+        calls.append((code, mode, ids))
+        return type("R", (), {"country": code, "mode": mode, "status": "success", "stats": {}, "error": None})()
+
+    monkeypatch.setattr(cli, "run_country", run_country)
+    monkeypatch.setattr(cli, "_session_factory", lambda: None)
+    monkeypatch.setattr(cli, "_stop_cleanly_on_sigterm", lambda: None)
+    monkeypatch.setattr(cli, "load_all", lambda: {"GE": object})
+    monkeypatch.setattr(cli, "LOAD_ERRORS", {})
+    return calls
+
+
+def test_run_refresh_ids_option(fake_refresh, tmp_path):
+    ids = tmp_path / "ids.txt"
+    ids.write_bytes("﻿404387125\n\n 216297950 \n".encode())  # BOM'lu, boş satırlı dosya
+    r = runner.invoke(cli.app, ["run", "--country", "GE", "--refresh-ids", str(ids)])
+    assert r.exit_code == 0, r.output
+    assert fake_refresh == [("GE", "refresh", ["404387125", "216297950"])]
+
+
+def test_run_refresh_ids_needs_single_country(fake_refresh, tmp_path):
+    ids = tmp_path / "ids.txt"
+    ids.write_text("1\n")
+    r = runner.invoke(cli.app, ["run", "--country", "ALL", "--refresh-ids", str(ids)])
+    assert r.exit_code == 2 and fake_refresh == []

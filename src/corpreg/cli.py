@@ -102,12 +102,39 @@ def status() -> None:
         typer.echo(format_status(collect_status(s, modules)))
 
 
+def _read_ids(file: Path) -> list[str]:
+    # utf-8-sig: Windows'ta kaydedilen dosyaların başındaki BOM ilk numaraya yapışmasın
+    return [line.strip() for line in file.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+
+
+def _refresh(country: str, file: Path) -> None:
+    """Dosyadaki kayıt numaralarını kaynaktan anında tazeler (run --refresh-ids ve refresh-ids ortak yolu)."""
+    if country == "ALL":
+        typer.echo("--refresh-ids için tek bir ülke seçin (ör. --country GE)", err=True)
+        raise typer.Exit(2)
+    ids = _read_ids(file)
+    codes, _ = _select_countries(country)
+    if not codes:
+        typer.echo(f"[{country}] bu ülkenin modülü henüz yok", err=True)
+        raise typer.Exit(1)
+    settings = get_settings()
+    app_cfg = load_app_config(settings.config_path)
+    _stop_cleanly_on_sigterm()
+    result = run_country(country, "refresh", settings, app_cfg, _session_factory(), ids=ids)
+    raise typer.Exit(_print_results([result]))
+
+
 @app.command()
 def run(
     country: CountryChoice = typer.Option(..., "--country", "-c", help="Ülke kodu ya da ALL"),
     mode: Mode = typer.Option(Mode.incremental, "--mode", "-m", help="full: tam tarama, incremental: yalnız yeni/değişen"),
+    refresh_ids_file: Path | None = typer.Option(
+        None, "--refresh-ids", exists=True, readable=True, dir_okay=False,
+        help="Dosyadaki kayıt numaralarını anında tazeler (her satırda bir numara); --mode yok sayılır"),
 ) -> None:
     """Bir ülkenin (ya da tümünün) verisini çeker ve veritabanına yazar."""
+    if refresh_ids_file is not None:
+        _refresh(country.value, refresh_ids_file)
     codes, missing = _select_countries(country.value)
     for code in missing:
         typer.echo(f"[{code}] atlandı: bu ülkenin modülü henüz yok", err=country.value != "ALL")
@@ -145,15 +172,17 @@ def export(
     country: CountryChoice = typer.Option(CountryChoice.ALL, "--country", "-c", help="Ülke kodu ya da ALL"),
     limit: int = typer.Option(100, "--limit", "-n", min=0, help="Ülke başına kayıt sayısı; 0: tümü"),
     out_dir: Path = typer.Option(Path("samples"), "--out-dir", "-o", help="Dosyaların yazılacağı klasör"),
+    gzip_output: bool = typer.Option(False, "--gzip", "-z", help="Dosyaları gzip ile sıkıştırır (.jsonl.gz, .csv.gz)"),
 ) -> None:
     """Kayıtları JSONL (ilişkili kayıtlar iç içe) ve CSV (şirket alanları) olarak dışa aktarır.
 
     Kaynaklara istek atmaz, veritabanına yazmaz. Varsayılan: her ülkeden sabit karışık 100 kayıtlık örnek.
+    Tam aktarım için: --limit 0 --gzip
     """
     codes = list(COUNTRY_CODES) if country.value == "ALL" else [country.value]
     with _session_factory()() as s:
         for code in codes:
-            result = exporting.export_country(s, code, out_dir, limit)
+            result = exporting.export_country(s, code, out_dir, limit, compress=gzip_output)
             if result is None:
                 typer.echo(f"[{code}] veri yok")
                 continue
@@ -183,17 +212,8 @@ def refresh_ids(
     country: SingleCountry = typer.Option(..., "--country", "-c"),
     file: Path = typer.Option(..., "--file", "-f", exists=True, readable=True, help="Her satırda bir kayıt numarası"),
 ) -> None:
-    """Dosyadaki kayıt numaralarını kaynaktan anında tazeler."""
-    ids = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
-    codes, _ = _select_countries(country.value)
-    if not codes:
-        typer.echo(f"[{country.value}] bu ülkenin modülü henüz yok", err=True)
-        raise typer.Exit(1)
-    settings = get_settings()
-    app_cfg = load_app_config(settings.config_path)
-    _stop_cleanly_on_sigterm()
-    result = run_country(country.value, "refresh", settings, app_cfg, _session_factory(), ids=ids)
-    raise typer.Exit(_print_results([result]))
+    """Dosyadaki kayıt numaralarını kaynaktan anında tazeler (corpreg run -c XX --refresh-ids ile aynı)."""
+    _refresh(country.value, file)
 
 
 if __name__ == "__main__":

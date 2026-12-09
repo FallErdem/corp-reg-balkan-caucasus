@@ -88,3 +88,17 @@ def test_cli_exports_each_country_and_skips_empty(session_factory, tmp_path, mon
     assert out.exit_code == 0, out.output
     assert "[GE] 1 kayıt" in out.output and "[AM] veri yok" in out.output
     assert sorted(p.name for p in tmp_path.iterdir()) == ["GE_sample.csv", "GE_sample.jsonl"]
+
+
+def test_cli_gzip_full_export(session_factory, tmp_path, monkeypatch):
+    import gzip
+
+    load(session_factory, [rec("200000001"), rec("200000002")])
+    monkeypatch.setattr(cli, "_session_factory", lambda: session_factory)
+    out = CliRunner().invoke(cli.app, ["export", "-c", "GE", "-n", "0", "--gzip", "-o", str(tmp_path)])
+    assert out.exit_code == 0, out.output
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["GE_full.csv.gz", "GE_full.jsonl.gz"]
+    with gzip.open(tmp_path / "GE_full.jsonl.gz", "rt", encoding="utf-8") as f:
+        assert [json.loads(line)["registration_number"] for line in f] == ["200000001", "200000002"]
+    with gzip.open(tmp_path / "GE_full.csv.gz", "rt", encoding="utf-8-sig", newline="") as f:
+        assert [row["legal_name"] for row in csv.DictReader(f)] == ["შპს 200000001", "შპს 200000002"]
