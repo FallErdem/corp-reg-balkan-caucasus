@@ -58,15 +58,17 @@ countries:
       max_downloads_per_run: 0         # 0: sınırsız
       download: true                   # false: yalnız elde olan dosyalar işlenir
       rebuild_state: false             # true: data/bg/state.sqlite baştan kurulur (bir kez çalıştırıp geri alın)
-      # Günlük dosyalarda eksik kalan şirketler sicil portalından (portal.registryagency.bg) tamamlanır.
-      # Portal dakikada ~5 isteğin üstünde 429 veriyor: en çok 5, varsayılan 4. 240 şirket ~1 saat sürer.
-      portal_fill: true
+      # Sicil portalından (portal.registryagency.bg) eksik alanları tamamlama: KAPALI. Portal tarayıcı dışından
+      # gelen doğrudan API isteklerinin bağlantısını kesiyor (09.12.2026, TLS aşamasında "connection reset";
+      # aynı makinede tarayıcı açıyor). Bot korumasını aşmamak için kullanılmıyor. Kod duruyor; portal bir gün
+      # erişime açılırsa true yapılabilir (dakikada en çok 5 istek; 240 şirket ~1 saat).
+      portal_fill: false
       portal_requests_per_minute: 4
       portal_max_per_run: 240          # 0: sıradakilerin hepsi (günlerce sürebilir)
       portal_pause_seconds: 300        # 429/5xx'te ilk bekleme, her seferinde iki katı
       portal_max_pause_seconds: 3600
       portal_max_busy: 5               # arka arkaya bu kadar hatadan sonra portal sonraki çalıştırmaya kalır
-      portal_on_refresh: true          # refresh-ids'te istenen şirketler portaldan yeniden sorulsun
+      portal_on_refresh: false         # refresh-ids'te istenen şirketler portaldan yeniden sorulsun (kapalı: üstte)
   GE:
     requests_per_minute: 30
   AM:
