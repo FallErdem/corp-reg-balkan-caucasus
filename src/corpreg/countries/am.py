@@ -336,6 +336,8 @@ def city_from_address(address: str | None) -> str | None:
 # Seçenekler (config.yaml -> countries.AM.options):
 #   include_individuals (false): bireysel girişimciler (Ա/Ձ) de alınsın mı
 #   deep (false)               : derin mod (tüm Ermeni harf üçlüleri; ~55 bin ek arama)
+#   stop_snowball (false)      : kartopunun kalan turlarını atlayıp detay aşamasına geçer. Checkpoint'e yazılmaz,
+#                                her çalıştırmada config'den okunur.
 # Seçenekler tarama başlarken checkpoint'e yazılır; tarama ortasında değişirse bir sonraki tam taramada uygulanır.
 #
 # incremental modu şimdilik tam taramayla aynıdır (yarım kalan taramaya devam eder ya da yenisini başlatır):
@@ -484,7 +486,9 @@ class ArmeniaFetcher(CountryFetcher):
                 seed = load_seed()
                 summary = Discovery(
                     store, lambda q: self._search(ctx, q), seed.queries_legal, seed.queries_individual,
-                    include_individuals=include, deep=bool(cp["deep"]), stats=ctx.stats, logger=ctx.log,
+                    include_individuals=include, deep=bool(cp["deep"]),
+                    stop_snowball=bool(ctx.config.options.get("stop_snowball", False)),
+                    stats=ctx.stats, logger=ctx.log,
                 ).run()
                 cp = {**cp, "phase": "details", "cursor": None, "coverage": summary["coverage"],
                       "discovered": summary["items"]}

@@ -78,3 +78,5 @@ countries:
     options:
       include_individuals: false  # bireysel girişimciler (Ա/Ձ) de alınsın mı
       deep: false                 # derin mod: tüm Ermeni harf üçlüleri (~55 bin ek arama, ~11 saat)
+      stop_snowball: false        # true: kartopunun kalan turları atlanır, detay aşamasına geçilir
+                                  # (yeni turlar artık çok az kayıt bulduğunda). Tarama bitince false'a alın.

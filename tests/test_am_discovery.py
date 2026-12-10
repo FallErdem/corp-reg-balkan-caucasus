@@ -228,3 +228,15 @@ def test_capped_control_queries_are_not_extended_before_coverage_is_measured(tmp
     first_snowball, *later = seen_capped
     assert "ԶԶԶ" not in first_snowball            # ölçümden önceki kartopu: kontrol araması uzatılmaz
     assert any("ԶԶԶ" in c for c in later)         # kontrol sonuçları eklendikten sonra uzatılabilir
+
+
+def test_stop_snowball_skips_remaining_rounds(tmp_path, monkeypatch):
+    # Kartopu "ԿՈՆԴԻՏԵՐ"i bulurdu; stop_snowball açıkken tur yapılmaz, kapsam ölçülür ve bulma biter.
+    monkeypatch.setattr(am_discovery, "control_queries", lambda exclude: ["ԶԶԶ"])
+    portal = FakePortal({"1": "«ԱԼՖԱ ԿՈՆՍԱԼԹ» ՍՊԸ", "2": "«ԿՈՆԴԻՏԵՐ» ՍՊԸ"})
+    store, d = make(tmp_path, portal, legal=["ԱԼՖԱ"], stop_snowball=True)
+    summary = d.run()
+    assert store.has_uids(["1", "2"]) == {"1"}
+    assert set(portal.calls) == {"ԱԼՖԱ", "ԶԶԶ"}
+    assert PHASE_SNOWBALL not in summary["phases"]
+    assert store.get_meta("control_merged") is not None

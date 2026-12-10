@@ -315,6 +315,7 @@ class Discovery:
         queries_individual: list[str],
         include_individuals: bool = False,
         deep: bool = False,
+        stop_snowball: bool = False,
         stats: Counter | None = None,
         logger: logging.Logger | None = None,
     ):
@@ -324,6 +325,7 @@ class Discovery:
         self.queries_individual = queries_individual
         self.include_individuals = include_individuals
         self.deep = deep
+        self.stop_snowball = stop_snowball
         self.stats = stats if stats is not None else Counter()
         self.log = logger or log
         self._done = store.done_queries()
@@ -390,6 +392,9 @@ class Discovery:
         self._run_all(control_queries(exclude=plan), PHASE_CONTROL, control=True)
 
     def phase_snowball(self, skip_capped_phase: str | None = None) -> None:
+        if self.stop_snowball:
+            self.log.info("AM bulma [snowball]: stop_snowball açık; kalan turlar atlandı")
+            return
         self.phase_extend(PHASE_SNOWBALL, initial=[], trigrams_from_items=True, skip_capped_phase=skip_capped_phase)
 
     def phase_extend(self, phase: str, initial: list[str], trigrams_from_items: bool = False,
