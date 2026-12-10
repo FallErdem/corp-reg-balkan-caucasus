@@ -66,6 +66,33 @@ def test_partner_shares_from_capital():
     assert rec.officers[2].raw["share"] == "1100.00"
 
 
+def test_partner_shares_with_capital_converted_to_euro():
+    # Sermaye avroya geçişte avro olarak yeniden yazılmış, paylar 2021 dosyasından (para birimi yazılmamış: lev)
+    st = bp.CompanyState(uic="1", name="Х")
+    st.fields[(bp.MAIN, "", "Funds")] = bp.FieldChange(bp.MAIN, "", "Funds", "Add", "n", None,
+                                                        {"amount": "5112.92", "currency": "EUR"})
+    st.fields[(bp.MAIN, "", "Partners")] = bp.FieldChange(bp.MAIN, "", "Partners", "Add", "n", None, {"people": [
+        {"name": "А", "share": "7000.00", "share_currency": None},
+        {"name": "Б", "share": "3000.00", "share_currency": None},
+        {"name": "В", "share": "99999.00", "share_currency": None},  # sermayeden büyük: oran yazılmaz
+    ]})
+    assert [o.share_percent for o in bp.to_record(st).officers] == [70.0, 30.0, None]
+    # Sermaye de levse (eski dosya, euro="0") oran doğrudan
+    st.fields[(bp.MAIN, "", "Funds")].value.update(amount="10000.00", currency="BGN")
+    assert [o.share_percent for o in bp.to_record(st).officers][:2] == [70.0, 30.0]
+
+
+def test_share_percent_rounding_and_inconsistent_shares():
+    # 2 lev sermaye avroya 1,02 € diye yuvarlanmış; tek ortağın 2 levlik payı %100 sayılır (yuvarlama farkı)
+    assert bp._share_percent(2.0, "BGN", 1.02, "EUR") == 100.0
+    assert bp._share_percent(1.0, "BGN", 1.02, "EUR") == 50.1267
+    # Aynı para biriminde pay sermayeden büyükse oran yazılmaz
+    assert bp._share_percent(100.01, "EUR", 100.0, "EUR") is None
+    assert bp._share_percent(100.0, "EUR", 100.0, "EUR") == 100.0
+    # Avroya çevrilince yuvarlamayla açıklanamayacak kadar büyükse de yazılmaz
+    assert bp._share_percent(3.0, "BGN", 1.02, "EUR") is None
+
+
 def test_statuses():
     st = day1()
     assert record(st, "202738630").status == "dissolved"   # DeedStatus C + AddemptionOfTrader

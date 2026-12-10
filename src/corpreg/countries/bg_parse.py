@@ -438,9 +438,47 @@ def _float(v: str | None) -> float | None:
         return None
 
 
+BGN_PER_EUR = 1.95583  # avroya geçişin (01.01.2026) sabit dönüşüm kuru
+
+
+def _in_eur(amount: float | None, currency: str | None) -> float | None:
+    """Tutarı avroya çevirir. Para birimi yazılmamışsa lev sayılır: 2026 öncesi dosyalarda tutarlar levdir ve
+    para birimi yazılmaz (sermayede euro="0", ortak payında hiçbir şey)."""
+    if amount is None:
+        return None
+    currency = currency or "BGN"
+    if currency == "EUR":
+        return amount
+    if currency == "BGN":
+        return amount / BGN_PER_EUR
+    return None
+
+
+def _share_percent(amount: float | None, currency: str, capital: float, capital_cur: str) -> float | None:
+    """Ortağın payının sermayeye oranı (%).
+
+    Sermaye avroya geçişte avroya çevrilip kuruşa yuvarlanarak yeniden yazıldı; ortak payları ise çoğu şirkette eski
+    (lev) haliyle duruyor. Para birimleri farklıysa ikisi de avroya çevrilir; sermayenin kuruşa yuvarlanmasından
+    gelen küçük fark (en çok yarım kuruş) %100'ü aşıyorsa %100 sayılır. Pay bundan da büyükse (sermaye sonradan
+    azalmış, pay listesi eski kalmış) oran yazılmaz; tutar raw'da kalır."""
+    if amount is None:
+        return None
+    if currency == capital_cur:
+        share, limit = amount / capital * 100, 100.0
+    else:
+        amount_eur, capital_eur = _in_eur(amount, currency), _in_eur(capital, capital_cur)
+        if amount_eur is None or not capital_eur:
+            return None
+        share = amount_eur / capital_eur * 100
+        limit = 100 * (1 + 0.005 / capital_eur)
+    if share > limit + 1e-9:
+        return None
+    return round(min(share, 100.0), 4)
+
+
 def officers_of(st: CompanyState) -> list[OfficerRecord]:
     funds = st.get(MAIN, "Funds") or {}
-    capital, capital_cur = _float(funds.get("amount")), funds.get("currency")
+    capital, capital_cur = _float(funds.get("amount")), funds.get("currency") or "BGN"
     out: list[OfficerRecord] = []
     for (section, _sub, tag), ch in st.fields.items():
         role = OFFICER_ROLES.get((section, tag))
@@ -451,10 +489,8 @@ def officers_of(st: CompanyState) -> list[OfficerRecord]:
             share = None
             if tag == "SoleCapitalOwner":
                 share = 100.0
-            elif tag == "Partners" and capital and p.get("share_currency") in (None, capital_cur):
-                # Eski dosyalarda payın para birimi yazılmıyor (sermayeninkiyle aynı sayılır)
-                amount = _float(p.get("share"))
-                share = round(amount / capital * 100, 4) if amount is not None else None
+            elif tag == "Partners" and capital:
+                share = _share_percent(_float(p.get("share")), p.get("share_currency") or "BGN", capital, capital_cur)
             out.append(OfficerRecord(
                 name=p["name"], name_latin=to_latin(p["name"], "bg"),
                 role=p.get("body") or p.get("position") or role,
