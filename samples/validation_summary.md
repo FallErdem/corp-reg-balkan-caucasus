@@ -1,6 +1,6 @@
 # Doğrulama Özeti
 
-_Oluşturma: 08.12.2026 13:45 (UTC), `corpreg validate` komutuyla._
+_Oluşturma: 10.12.2026 07:29 (UTC), `corpreg validate` komutuyla._
 
 Her ülkenin verisi şu açılardan kontrol edildi: boş ve bozuk alanlar, UTF-8 / alfabe bozulması, mükerrer kayıtlar, tarih ve sayı biçimleri. Seviyeler: ✓ sorun yok · bilgi ⚠ uyarı (incelenmeli, beklenebilir) ✗ hata (eşik aşıldı).
 
@@ -9,10 +9,10 @@ Her ülkenin verisi şu açılardan kontrol edildi: boş ve bozuk alanlar, UTF-8
 | Ülke | Kayıt | Sonuç | Hata | Uyarı |
 |---|---:|:---:|---:|---:|
 | Sırbistan (RS) | 134.203 | · | 0 | 0 |
+| Bulgaristan (BG) | 1.038.030 | · | 0 | 0 |
 | Gürcistan (GE) | 1.165.021 | ⚠ | 0 | 4 |
 | Ermenistan (AM) | 4 | · | 0 | 0 |
 | Yunanistan (GR) | – | veri yok | – | – |
-| Bulgaristan (BG) | – | veri yok | – | – |
 
 ## Sırbistan (RS)
 
@@ -88,6 +88,89 @@ Uyarı ya da hata yok.
 | · | Son çalıştırma | full, success, 07.12.2026 14:57 |  |
 | · | Son başarılı tarama | full, 07.12.2026 14:58 |  |
 | ✓ | Atlanan (bozuk) kayıt | 0 / 134.203 |  |
+
+## Bulgaristan (BG)
+
+**1.038.030 kayıt.**
+
+### Dikkat edilecekler
+
+Uyarı ya da hata yok.
+
+### Hacim
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| · | Kayıt sayısı | 1.038.030 |  |
+| · | Durum: active | 988.439 (%95,2) |  |
+| · | Durum: dissolved | 36.954 (%3,6) |  |
+| · | Durum: liquidation | 11.404 (%1,1) |  |
+| · | Durum: bankruptcy | 1.233 (%0,1) |  |
+| · | Kaynakta artık görünmeyen | 0 (%0,0) | son tam taramada görülmeyen kayıtlar; silinmez, işaretlenir |
+| · | Değişiklik geçmişi (company_history) | 2.272.625 satır |  |
+
+### Boş alanlar
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| · | Vergi no | %100,0 dolu |  |
+| ✓ | Ad | %100,0 dolu | her kayıtta olmalı (eşik %99) |
+| · | Latin harfli ad | %100,0 dolu |  |
+| · | Hukuki tür | %100,0 dolu |  |
+| ✓ | Durum | %100,0 dolu | her kayıtta olmalı (eşik %99) |
+| · | Kuruluş tarihi | %26,0 dolu |  |
+| · | Faaliyet kodu | %5,3 dolu |  |
+| · | Adres | %33,6 dolu |  |
+| · | Şehir | %33,6 dolu |  |
+
+### Biçim
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| ✓ | Kayıt numarası | 0 kayıt uymuyor (%0,0) | beklenen: EIK (9 hane; alt birimlerde 13 hane) |
+| ✓ | Vergi numarası | 0 kayıt uymuyor (%0,0) | beklenen: EIK ile aynı |
+
+### UTF-8 / alfabe
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| ✓ | Kodlama bozulması: ad | 0 kayıt |  |
+| ✓ | Kodlama bozulması: Latin harfli ad | 0 kayıt |  |
+| ✓ | Kodlama bozulması: adres | 0 kayıt |  |
+| ✓ | Kodlama bozulması: hukuki tür | 0 kayıt |  |
+| ✓ | Kodlama bozulması: şehir | 0 kayıt |  |
+| ✓ | Latin harfli adda Latin olmayan harf | 0 kayıt |  |
+
+### Mükerrer kayıtlar
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| ✓ | Aynı kayıt numarası | 0 | veritabanında birincil anahtar: tekrar edemez |
+| ✓ | Aynı vergi numarası birden çok kayıtta | 0 numara, 0 kayıt |  |
+| · | Aynı ad + kuruluş tarihi + şehir | 3 grup, 6 kayıt | olası mükerrer; farklı kayıt numaralı ayrı tüzel kişiler de olabilir |
+
+_Aynı ad + kuruluş tarihi + şehir, örnekler:_
+
+- ВЕКИЛСКИ И СИЕ \| 2022-03-09 \| София → BG:206855937, BG:206856100
+- СДРУЖЕНИЕ КЛУБ ПО ЕЛЕКТРОННИ СПОРТОВЕ ТАКТИКАЛ КРЮ \| 2021-09-29 \| София → BG:206667878, BG:206668236
+- ФОНДАЦИЯ ЗА РАЗВИТИЕ НА ПРАВНИ ИЗСЛЕДВАНИЯ В БЪЛГАРИЯ \| 2021-05-27 \| София → BG:206524503, BG:206526482
+
+### Tarih ve sayılar
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| ✓ | Gelecekte kuruluş tarihi | 0 kayıt |  |
+| ✓ | 1850 öncesi kuruluş tarihi | 0 kayıt |  |
+| ✓ | Hisse oranı 0-100 dışında | 0 kişi |  |
+| · | Hisse toplamı %100'ü aşan şirket | 956 şirket | kaynak eski ve yeni ortakları birlikte verebilir |
+
+### Çalıştırmalar
+
+| | Kontrol | Sonuç | Not |
+|:---:|---|---|---|
+| · | Son çalıştırma | full, success, 10.12.2026 07:17 |  |
+| · | Son başarılı tarama | full, 10.12.2026 07:26 |  |
+| ✓ | Atlanan (bozuk) kayıt | 0 / 1.038.030 |  |
 
 ## Gürcistan (GE)
 
