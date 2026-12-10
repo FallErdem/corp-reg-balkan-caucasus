@@ -278,8 +278,10 @@ veri indirmeyi yasaklayan ya da bot koruması olan sayfalar kullanılmadı.
   veritabanına yeniden yazılır.
 - **Artımlı:** Yalnız henüz işlenmemiş günlük dosyalar indirilip işlenir. Bir dosya henüz inmemişse ondan
   sonrakiler bekletilir (sıra bozulursa eski bir değişiklik yeninin üstüne yazılabilir).
-- **Kapsam:** Sunucuda yalnız 2021'den bu yanaki günlük dosyalar var (2008–2020 arşiv ZIP'leri listede görünüyor
-  ama sunucuda yok). Bu yüzden yalnız **01.01.2021'den sonra sicilde en az bir işlemi olan** şirketler bulunur.
+- **Kapsam:** Sunucuda yalnız 2021'den bu yanaki günlük dosyalar var. 2008–2020 için veri setinde 52 çeyreklik arşiv
+  ZIP'i listeleniyor ama sunucuda yok: farklı yıllardan kontrol edilen 10 dosyanın (2008, 2009, 2011, 2015, 2017,
+  2020; 09–10.12.2026) hepsinin sayfasında "Няма информация за показване" (gösterilecek bilgi yok) yazıyor, indirme
+  bağlantısı yok (kontrol scripti: `logs/` altında, repoda değil). Bu yüzden yalnız **01.01.2021'den sonra sicilde en az bir işlemi olan** şirketler bulunur.
   Bir şirketin 2021'den önce yazılıp sonra değişmemiş alanları (ör. adres) eksik olabilir; kuruluş tarihi yalnız
   2021'den sonra kurulanlarda bilinir.
 - **Sunucuda olmayan 7 günlük dosya:** 04.06.2021, 10.08.2022, 19.04.2023, 09.12.2024, 18.12.2024, 21.10.2025,
